@@ -59,6 +59,48 @@ void number(int x, int y, int value, bool accent=false) {
     text(x-int(strlen(buf))*9/2, y, buf, accent);
 }
 
+// Only the title footer changes when a record arrives. The intro animates
+// above it, so static records need no extra drawing or transfers per frame.
+void cardRecords(const Screen& s) {
+    static int shown[CityCount]{};
+    constexpr int y=236;
+    for (int i=0;i<CityCount;++i) {
+        const int score=s.records[i];
+        if (!changed.full && score==shown[i]) continue;
+        shown[i]=score;
+        const int left=17+i*152, right=left+132;
+        if (!changed.full) {
+            blit(left+8,y,124,20,titleScreen+y*Width+left+8,Width,false);
+            mark(left+8,y,124,20);
+        }
+        const int medal=score>0 ? rating(score,City(i))+1 : 0;
+        blit(left+8,y,20,20,recordMedals+medal*20,80);
+        if (!medal) {
+            text(right-10,y+1,"-");
+            continue;
+        }
+
+        // Above six digits the medal alone labels the score. Even a
+        // ten-digit integer fits when the separators are omitted.
+        if (score>=1000000) {
+            for (int k=0;k<20;++k) {
+                auto* line=image+(y+k)*Width+left;
+                tj_copy(line+29,titleScreen+(y+k)*Width+left+70,39);
+            }
+        }
+        int x=right, remaining=score;
+        for (int n=1;remaining;++n) {
+            x-=10;
+            blit(x,y,10,20,recordDigits+10*(remaining%10),104);
+            remaining/=10;
+            if (remaining && n%3==0 && score<1000000000) {
+                x-=4;
+                blit(x,y,4,20,recordDigits+100,104);
+            }
+        }
+    }
+}
+
 // Match cars once per tick. The latest pair of snapshots stays immutable.
 Frame last;
 Marker from[128];
@@ -258,6 +300,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
             return image;
         }
         if (changed.full) tj_copy(image,titleScreen,Width*Height);
+        cardRecords(s);
         const unsigned ms=s.intro.elapsed(now);
         const bool playing=ms<Intro::DurationMs;
         if (playing || (wasPlaying && !changed.full))
@@ -466,7 +509,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         blit(127,radial ? 223 : 169,226,32,hint,226);
     } else if (s.mode==Mode::Paused) {
         blit(64,31,352,210,pausePanel,352);
-        number(268,144,s.best,true);
+        number(268,144,s.best(),true);
         number(VolumeBar::Number,110,s.volume,true);
         for (int i=0;i<s.volume;++i) {
             const int x=VolumeBar::Left+VolumeBar::Step*i+1;
@@ -487,7 +530,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         blit(283,29,112,32,ratingBadges+rating(f.score,s.city)*112*32,112);
         number(131,87,int(f.trips),true);
         number(240,87,f.score,true);
-        number(349,87,s.best,true);
+        number(349,87,s.best(),true);
         snprintf(tmp,sizeof(tmp),"%02u:%02u",unsigned((f.tick/1200)%100),unsigned((f.tick/20)%60));
         text(111,129,tmp);
         snprintf(tmp,sizeof(tmp),"%u%%",unsigned(f.roundFlow));

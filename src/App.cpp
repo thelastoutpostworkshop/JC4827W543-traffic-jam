@@ -38,17 +38,15 @@ uint32_t volumeChanged = 0, lastPreview = 0;
 // This state is private to the simulation task after initialization.
 Session game;
 Screen state{};
-int records[CityCount]{};
 void finishRound() {
     if (state.mode!=Mode::Running || !state.frame.over) return;
     state.mode=Mode::Finished;
-    if (state.frame.score>state.best)
-        records[int(state.city)]=state.best=state.frame.score;
+    if (state.frame.score>state.best())
+        state.records[int(state.city)]=state.frame.score;
 }
 
 void restart() {
     game.reset(Seed,state.city);
-    state.best=records[int(state.city)];
     state.mode = Mode::Ready;
     state.intro.enabled=false;
     state.taps = 0;
@@ -164,7 +162,7 @@ void strategies() {
     check("midtown-calls",smart.calls>=3 && smart.rescues && smart.diversions &&
           smart.calls==replay.calls && smart.rescues==replay.rescues &&
           smart.diversions==replay.diversions);
-    const int midtownBest=state.best;
+    const int midtownBest=state.best();
     click(125,211);
     click(240,120);
     check("mtl-selected",state.city==City::Montreal && state.mode==Mode::Ready &&
@@ -179,10 +177,10 @@ void strategies() {
     const Command stale{{359,234},Mode::Running,City::Montreal};
     const Command retry{{337,201},Mode::Finished,City::Montreal};
     check("stale-tap",!stale.applies(state) && retry.applies(state));
-    const int record=state.best;
+    const int record=state.best();
     click(337,201);
     check("mtl-retry",state.mode==Mode::Ready && state.city==City::Montreal &&
-          state.best==record && !state.frame.tick && !state.taps);
+          state.best()==record && !state.frame.tick && !state.taps);
     const auto again=drive(Policy::Adaptive);
     check("mtl-repeat",mtl.score==again.score && mtl.trips==again.trips && mtl.ticks==again.ticks);
     check("port-calls",mtl.calls>=3 && mtl.rescues && mtl.diversions &&
@@ -192,7 +190,7 @@ void strategies() {
     check("city-return",state.mode==Mode::Title);
     click(126,100);
     check("mtl-best",record>=mtl.score && state.city==City::Midtown &&
-          state.best==midtownBest && state.mode==Mode::Ready);
+          state.best()==midtownBest && state.mode==Mode::Ready);
     click(455,20);
     click(120,194);
     click(396,120);
@@ -205,7 +203,7 @@ void strategies() {
     check("paris-drive",state.healthy && state.mode==Mode::Finished &&
           paris.trips>idleParis.trips && rotateParis.score>mainParis.score &&
           paris.score>mainParis.score && state.frame.rightTurns>60);
-    const int parisBest=state.best;
+    const int parisBest=state.best();
     const auto repeatParis=drive(Policy::Adaptive);
     check("paris-calls",paris.calls>=3 && paris.rescues && paris.diversions &&
           paris.rescues==repeatParis.rescues && paris.calls==repeatParis.calls &&
@@ -214,8 +212,8 @@ void strategies() {
           paris.trips==repeatParis.trips);
     click(337,201);
     check("paris-best",state.mode==Mode::Ready && state.city==City::Paris &&
-          state.best==parisBest && parisBest>=paris.score &&
-          records[0]==midtownBest && records[1]==record);
+          state.best()==parisBest && parisBest>=paris.score &&
+          state.records[0]==midtownBest && state.records[1]==record);
     state.city=City::Midtown;
     const size_t after=ESP.getFreeHeap();
     Serial.printf("STRESS before=%u after=%u min=%u stack=%u\n",unsigned(before),
@@ -248,6 +246,7 @@ void playTo(City city,uint32_t target) {
 }
 
 constexpr int MenuSteps=36;
+int savedCards[CityCount];
 void replay(int i) {
     if (i==-MenuSteps) {
         // Allow the first full display transfer and the CPU 0 idle task to
@@ -256,7 +255,7 @@ void replay(int i) {
         ++run;
         cases=failed=0;
         state.city=City::Midtown;
-        Serial.printf("BEGIN build=intro-2 suite=12 run=%u seed=%u\n",run,Seed);
+        Serial.printf("BEGIN build=records-1 suite=13 run=%u seed=%u\n",run,Seed);
         restart();
         state.volume=0;
         state.healthy=true;
@@ -292,6 +291,21 @@ void replay(int i) {
         state.mode=Mode::Title;
         click(10,30);
         check("title",state.mode==Mode::Title);
+        // Tap each score row and return through Pause. The whole card
+        // should open the matching city with that same best score.
+        bool consistent=true;
+        for (int c=0;c<CityCount;++c) {
+            savedCards[c]=state.records[c];
+            click(115+152*c,246);
+            consistent &= state.mode==Mode::Ready && state.city==City(c) &&
+                          savedCards[c]>0 && state.best()==savedCards[c] && !state.frame.tick;
+            click(457,20);
+            click(122,194);
+            consistent &= state.mode==Mode::Title && state.records[c]==savedCards[c];
+        }
+        check("card-records",consistent);
+        Serial.printf("RECORDS midtown=%d montreal=%d paris=%d\n",
+                      state.records[0],state.records[1],state.records[2]);
         click(321,32);
     }
     if (i==-28) {
@@ -305,6 +319,9 @@ void replay(int i) {
     }
     if (i==-6) {
         click(48,26);
+        bool kept=true;
+        for (int c=0;c<CityCount;++c) kept &= savedCards[c]==state.records[c];
+        check("records-back",kept && state.mode==Mode::Title);
         check("about-back",state.mode==Mode::Title && !state.intro.enabled && !state.frame.tick);
         click(320,35);
         click(320,35);
@@ -486,7 +503,7 @@ void replay(int i) {
         click(224,190);
         check("weather-retry",state.mode==Mode::Ready && !state.frame.tick &&
               !Weather::at(state.frame.tick).lightKey() && game.valid());
-        Serial.printf("END build=intro-2 run=%u expected=80 cases=%d passed=%d failed=%d\n",
+        Serial.printf("END build=records-1 run=%u expected=82 cases=%d passed=%d failed=%d\n",
                       run,cases,cases-failed,failed);
     }
 }
@@ -580,7 +597,7 @@ void updateView() {
         Board::cue(3);
 #if !TJ_TEST
         const char* key=district(view.city).bestKey;
-        if(view.best>settings.getInt(key,0)) settings.putInt(key,view.best);
+        if(view.best()>settings.getInt(key,0)) settings.putInt(key,view.best());
 #endif
     }
     else if ((old==Mode::Title && view.mode!=Mode::Title) ||
@@ -596,7 +613,7 @@ void startTrafficJam() {
     // brief waits for USB to drain bursts of adjacent CASE records.
     Serial.setTxTimeoutMs(TJ_TEST ? 2 : 0);
     delay(250);
-    Serial.printf("Traffic Jam | Intro 2 | test=%d\n",TJ_TEST);
+    Serial.printf("Traffic Jam | Records 1 | test=%d\n",TJ_TEST);
     if (!Board::begin() || !Renderer::begin()) return;
     snapshots=xQueueCreate(1,sizeof(Screen));
     commands=xQueueCreate(16,sizeof(Command));
@@ -607,7 +624,7 @@ void startTrafficJam() {
 #else
     if(settings.begin("traffic-jam",false)) {
         savedLevel=settings.getUChar("volume",1);
-        for (int i=0;i<CityCount;++i) records[i]=settings.getInt(district(City(i)).bestKey,0);
+        for (int i=0;i<CityCount;++i) state.records[i]=settings.getInt(district(City(i)).bestKey,0);
     }
     if(savedLevel>Board::MaxVolume) savedLevel=1;
     activeLevel=savedLevel;

@@ -14,7 +14,8 @@ struct Screen {
     uint8_t volume;
     uint32_t stamp, taps, stepUs;
     bool healthy;
-    int best;
+    int records[CityCount]{};
+    int best() const { return records[int(city)]; }
     Intro intro;
 };
 struct Point { int16_t x, y; };

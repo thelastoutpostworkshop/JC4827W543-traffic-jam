@@ -71,6 +71,51 @@ void draw(const Screen& s,const char* name=nullptr,int j=-1,int age=43000) {
         if (fp) fclose(fp);
     }
 }
+// Updating a single record on an already visible title must change that
+// card's score strip, leaving the other cards and the artwork untouched.
+constexpr int ScoreTop=231,ScoreBottom=261;
+void setRecord(Screen& s,int city,int score) {
+    static uint16_t before[480*272];
+    memcpy(before,lcd,sizeof(lcd));
+    s.records[city]=score;
+    draw(s);
+    const int left=17+152*city;
+    bool updated=false;
+    for (int y=0;y<272;++y) for (int x=0;x<480;++x) {
+        const int i=y*480+x;
+        if (lcd[i]==before[i]) continue;
+        if (y<ScoreTop || y>=ScoreBottom || x<left || x>=left+142) {
+            fprintf(stderr,"Record crossed card bounds at %d,%d city=%d score=%d\n",x,y,city,score);
+            ++errors;
+            return;
+        }
+        updated=true;
+    }
+    if (!updated) {
+        fprintf(stderr,"Record did not refresh city=%d score=%d\n",city,score);
+        ++errors;
+    }
+}
+
+void verifyRecords(Screen& s) {
+    constexpr int scores[CityCount]={16282,9839,26396};
+    draw(s);
+    static uint16_t empty[480*272],single[480*272];
+    memcpy(empty,lcd,sizeof(lcd));
+    for (int city=0;city<CityCount;++city) {
+        setRecord(s,city,7);
+        memcpy(single,lcd,sizeof(lcd));
+        setRecord(s,city,INT32_MAX);
+        setRecord(s,city,7);
+        if (memcmp(lcd,single,sizeof(lcd))) ++errors;
+        setRecord(s,city,0);
+        if (memcmp(lcd,empty,sizeof(lcd))) ++errors;
+    }
+    for (int city=0;city<CityCount;++city) setRecord(s,city,scores[city]);
+    draw(s,"title.bin");
+    if (tx.count) ++errors;
+}
+
 // Use the firmware mixer and renderer for the whole startup sequence.
 // Raw exports can be muxed with ffmpeg without recording a physical display.
 void verifyIntro(Screen& s) {
@@ -96,6 +141,10 @@ void verifyIntro(Screen& s) {
     for (unsigned frame=0;frame<240;++frame) {
         draw(s,nullptr,-1,frame*1000000u/30);
         if (Renderer::damage().full) ++errors;
+        if (memcmp(lcd+480*ScoreTop,idle+480*ScoreTop,
+                   (ScoreBottom-ScoreTop)*480*sizeof(*lcd))) {
+            if (++errors<=10) fprintf(stderr,"Intro disturbed records at frame %u\n",frame);
+        }
         if (video && fwrite(lcd,sizeof(lcd),1,video)!=1) ++errors;
         for (int c=0;c<3;++c) for (int y=69;y<181 && !moved[c];++y) {
             const int i=y*480+18+c*152;
@@ -131,11 +180,11 @@ int main(int argc,char** argv) {
     Screen s{};
     s.stamp=100000;
     s.mode=Mode::Title;
-    draw(s,"title.bin");
+    verifyRecords(s);
     verifyIntro(s);
     for (int city=0;city<CityCount;++city) {
         s.city=City(city);
-        s.best=0;
+        s.records[city]=0;
         s.volume=2;
         Session g;
         const bool paris=s.city==City::Paris;
@@ -201,7 +250,7 @@ int main(int argc,char** argv) {
             if (s.frame.over) break;
         }
         if (!s.frame.over || !shown) ++errors;
-        s.best=s.frame.score;
+        s.records[city]=s.frame.score;
         s.mode=Mode::Finished;
         draw(s,paris?"paris-end.bin":city?"mtl-end.bin":"end.bin");
         s.mode=Mode::Title;

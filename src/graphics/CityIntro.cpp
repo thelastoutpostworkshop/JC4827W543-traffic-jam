@@ -139,9 +139,9 @@ void paris(Canvas c,int t) {
 void arrows(Canvas c,int t) {
     for (int card=0;card<3;++card) {
         const int x=134+card*152;
-        c.restore(x-10,211,21,14);
+        c.restore(x-10,200,21,14);
         const int shift=(3*pulse(t,850+card*2650,230,100,360)+16)>>5;
-        if (shift) for (int i=211*Width+x-10;i<225*Width+x-10;i+=Width)
+        if (shift) for (int i=200*Width+x-10;i<214*Width+x-10;i+=Width)
             tj_copy(c.image+i,c.base+i-shift,21);
     }
 }

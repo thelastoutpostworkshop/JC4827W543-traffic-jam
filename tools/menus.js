@@ -231,25 +231,51 @@ module.exports = async function menus({ start, add, box, centered, label, button
     ['Montréal', 'Bridge detour', montreal, 25, 'ffaf57'],
     ['Paris', 'Roundabout', paris, 0, 'ff9ecb'],
   ];
-  add('<defs><clipPath id="card"><rect width="142" height="185" rx="15"/></clipPath></defs>');
+  add('<defs><clipPath id="card"><rect width="142" height="194" rx="15"/></clipPath></defs>');
   for (const [i, [name, challenge, draw, crop, accent]] of cards.entries()) {
     add(`<g transform="translate(${17 + i*152} 69)">`);
-    box(0, 4, 142, 185, 15, '02091a', 0.46);
+    box(0, 4, 142, 194, 15, '02091a', 0.46);
     add('<g clip-path="url(#card)">');
     box(0, 0, 142, 185, 0, '183650');
     add(`<g transform="translate(${-crop} 0)">`);
     draw();
     add('</g>');
     box(0, 112, 142, 2, 0, accent);
+    box(0, 161, 142, 33, 0, '0c1c31');
+    box(0, 161, 142, 1, 0, '36516c');
     add('</g>');
-    box(0, 0, 142, 185, 15, 'none', 0.84, '6689a6', 1);
-    label(10, 144, name, 19.5, 'ffffff', 750);
-    label(11, 166, challenge, 13, pale, 500);
-    dot(117, 149, 15.5, mint);
-    path('M111 149H123M118 144L123 149L118 154', null, navy, 2.6);
+    box(0, 0, 142, 194, 15, 'none', 0.84, '6689a6', 1);
+    label(10, 136, name, 19.5, 'ffffff', 750);
+    label(11, 153, challenge, 13, pale, 500);
+    label(32, 183, 'Best', 14, 'e6f3ff', 650);
+    dot(117, 138, 15.5, mint);
+    path('M111 138H123M118 133L123 138L118 143', null, navy, 2.6);
     add('</g>');
   }
   await bake('titleScreen', 480, 272);
+
+  // Title records use a separate, larger set of numbers on a navy matte.
+  start(104, 20);
+  for (let i=0;i<10;++i) centered(5+i*10,16,String(i),16.5,mint,750);
+  centered(102,16,',',15,mint,750);
+  await bake('recordDigits',104,20);
+
+  // Empty, bronze, silver and gold. The ribbons match the results screen.
+  start(80,20);
+  const medals = [
+    ['8195ab','465f78'], ['ffb884','ae5f30'],
+    ['ecf6ff','87a4c7'], ['ffe074','df8d17']
+  ];
+  for (const [i,[face,edge]] of medals.entries()) {
+    add(`<g transform="translate(${i*20} 0)">`);
+    path('M2 1H8L13 9H7Z',i ? '3e99da' : edge);
+    path('M18 1H12L7 9H13Z',i ? '75c8ff' : face);
+    dot(10,12.5,7.1,edge);
+    dot(10,12,6.1,face);
+    path('M10 7.4L11.5 10.4L15 10.9L12.4 13.2L13 16.5L10 14.9L7 16.5L7.6 13.2L5 10.9L8.5 10.4Z',edge);
+    add('</g>');
+  }
+  await bake('recordMedals',80,20);
 
   // Center both panels, with a shared 352 px width and large touch targets.
   function panel(h) {

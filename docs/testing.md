@@ -4,10 +4,11 @@ The `midtown-test` profile runs the production traffic engine and renderer. It i
 
 ## Current replay
 
-Each cycle contains 80 checks. It runs fast-forward simulations first, then about 37 seconds of timed input, peak traffic, city selection, dispatch and weather. The setup steps also advance the simulation to specific weather conditions. A run is complete when `BEGIN` and `END` share the same run ID and all 80 named results are present. A case counts as passed only if it reports `PASS`.
+Each cycle contains 82 checks. It runs fast-forward simulations first, then about 37 seconds of timed input, peak traffic, city selection, dispatch and weather. The setup steps also advance the simulation to specific weather conditions. A run is complete when `BEGIN` and `END` share the same run ID and all 82 named results are present. A case counts as passed only if it reports `PASS`.
 
 | Checks | Coverage |
 | --- | --- |
+| `card-records`, `records-back` | After 15 completed test rounds, tap the score on each card and verify the city and record. Return through Pause, replay the intro, visit About and check that all three records survive. |
 | `street-kernel`, `intro-audio` | Compare the Xtensa decoder with the portable calculation at five gains. Verify both channels, guard regions, the full eight seconds, mute, peak and fade on interruption. |
 | `intro-clock`, `intro-replay`, `intro-stop`, `intro-skip` | Check timer wraparound, replay and stop controls, and entering a city during the intro without starting the traffic clock. |
 | `about`, `about-back` | Open About during the intro, drag across Back without lifting, tap the QR area and then press Back separately. Verify a quiet return to city selection. |
@@ -42,11 +43,11 @@ Each cycle contains 80 checks. It runs fast-forward simulations first, then abou
 | `audio-range` | Synthesize all six notes from the three cues at levels 0–10. Verify silent mute, rising peaks, matching channels and a zero-valued start and end. This uses the playback sample generator without sending sound to the speaker. |
 | `paused`, `sound-level`, `resume`, `invariants`, `restart` | Check clock suspension, volume selection, resumed motion, spacing, path ownership and reset. |
 
-The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 80 checks.
+The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 82 checks.
 
 ### Verify a saved capture
 
-Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete `intro-2` run from suite 12 with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects watchdog errors or duplicate cases. It does not open a port or send anything to the device.
+Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete `records-1` run from suite 13 with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects watchdog errors or duplicate cases. It does not open a port or send anything to the device.
 
 ## Reproduce a desktop sweep
 
@@ -62,7 +63,7 @@ c++ -std=c++17 -O2 -DTJ_TEST=1 -DTJ_RENDER=1 -Itools/desktop tools/simulate.cpp 
 
 The first command uses the production simulation with portable stand-ins for the Xtensa kernels. A seed starts at 4827543 and increments for each pattern. Each policy gets the same arrivals and may press at most one light per second. Policy 0 touches once and waits. Policy 1 gives the main avenues or Paris boulevards a permanent green. Policy 2 rotates through every junction in order. Policy 3 gives priority to the marked responder route. In Paris it changes the next light within 132 pixels of the responder to avoid holding an exit green throughout the drive. It uses car positions, brake lights and queue badges to choose among the other lights. Each round ends naturally or stops at six minutes. The engine checks lane gaps, route legality and intersection ownership every tick.
 
-For the display check, the desktop adapter replaces the memory allocator and draws the real RGB565 artwork. It reconstructs a separate LCD from the same packed windows sent to the hardware, then compares every pixel against the composed frame. It also checks empty updates, 255 disjoint windows and a full set of rows merged into one window. Run with `--export` in an empty working directory to write raw 480 × 272 RGB565 frames as `.bin` files. The test compares all 240 intro frames with the reconstructed LCD, checks motion on each card and verifies an exact return to the idle image. With `--export` it also writes the intro to `intro.rgb565` at 30 FPS and `intro.pcm` as signed 16-bit stereo at 48 kHz. The repository previews come from this renderer. The display test renders every tick of the first weather cycle in all cities. At settled lighting levels it reopens the map and compares against the same scene to detect leftover rain, beams or other overlays.
+For the display check, the desktop adapter replaces the memory allocator and draws the real RGB565 artwork. It reconstructs a separate LCD from the same packed windows sent to the hardware, then compares every pixel against the composed frame. It also checks empty updates, 255 disjoint windows and a full set of rows merged into one window. Run with `--export` in an empty working directory to write raw 480 × 272 RGB565 frames as `.bin` files. The card tests update scores independently, exercise zero, a single digit and the largest signed 32-bit value, then check for residual pixels. The test compares all 240 intro frames with the reconstructed LCD, checks motion on each card and verifies an exact return to the idle image. With `--export` it also writes the intro to `intro.rgb565` at 30 FPS and `intro.pcm` as signed 16-bit stereo at 48 kHz. The repository previews come from this renderer. The display test renders every tick of the first weather cycle in all cities. At settled lighting levels it reopens the map and compares against the same scene to detect leftover rain, beams or other overlays.
 
 ### Strategy comparison with weather and incidents
 
@@ -84,6 +85,14 @@ The 512 arrival patterns per city produced 6,144 rounds and 18,572,609 ticks. Ev
 | Paris | Adaptive | 260 | 296 | 2.72 | 4.39 | 23,891 |
 
 The adaptive driver outscored rotation in 457 of 512 Midtown patterns, 476 of 512 Montréal patterns and 291 of 512 Paris patterns. The number of calls varies with the length of the round and the availability of a clear crash site.
+
+## Records 1 on the JC4827W543C
+
+A 60-second Arduino Maker Workshop capture on COM8 included all 82 named checks in suite 13. The 15 accelerated rounds matched Intro 2 for scores, trips, duration, taps, peak car count, calls, rescues and detours. Free heap was 214,088 bytes before and after those rounds. The test profile keeps these scores in memory and leaves the saved records alone.
+
+The [city preview](cities.png) uses the same scores reported over serial. Midtown earned silver with 16,282 points, Montréal earned silver with 9,839 and Paris earned gold with 26,396. The replay opened each matching city by tapping its record, then checked the records again after Intro and About. The desktop run passed 8,808 frame comparisons, including 240 intro frames with all three scores visible.
+
+The verified play upload booted to `TITLE` on COM8 with `Records 1` and `test=0`. The GT911 and 48 kHz I²S output initialized. Five idle title reports showed 30.0 FPS with no further display transfers. The build used 2,991,984 of 3,145,728 application bytes and 42,480 of 327,680 bytes of static RAM. The play linker map included all nine assembly kernels.
 
 ## Intro 2 on the JC4827W543C
 
@@ -195,7 +204,7 @@ These checks require the actual display and speaker. They remain open after the 
 1. In the play profile, choose Midtown. Tap the center light, hold, then release. Expect one switch, a brief highlight and one click if sound is on. Try all four corner junctions and verify that adjacent lights stay put.
 2. Pause and test Off and level 1. Drag the meter right and left. Check that one tap on the bar leaves the level unchanged. Step upward with + to check the louder levels, then use − or Off. Confirm that dragging across Resume leaves the game paused. Listen for distortion and check the saved level after restart.
 3. Use Pause → Cities to open Montréal. Check the small orange indicators, queue badges, work lights and the boat as it disappears beneath the bridge. Confirm that vehicles stay away from the barricades.
-4. Finish a scored round. Compare the result with the record in the pause menu after a retry. Power cycle and check the city's record and volume again. Switch cities and confirm the records remain separate.
+4. Finish a scored round. Use Cities from the results screen and check the score and medal on the corresponding card. Tap that row to open the city and compare the record in Pause. Power cycle and check that all three records and your volume setting persist.
 5. During a call, follow the cyan arrows and confirm the next light is easy to identify. Pause and resume with the siren active. Check for a smooth cutoff, a frozen timer and an audible return at the saved volume. Listen for the impact, dispatch chirp and three distinct sirens as the round progresses.
 6. Finish one response in time and let another expire. Verify the 500-point bonus, the different outcome sounds and the delayed reopening after a missed deadline. Check the call totals on the results screen.
 7. In Paris, try all six lights, then tap the island. Check that the diagonal chevrons match each road and the central monument stays clear. Watch approaching cars yield and circle counterclockwise. Hold one exit red, release the queue and check that entrants start moving again. Follow the two cyan guides during an ambulance call.

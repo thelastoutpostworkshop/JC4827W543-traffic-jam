@@ -4,7 +4,9 @@
 
 Pick a city and control its traffic lights on the JC4827W543C. Give drivers a clear route through the next block before you release the queue behind them.
 
-![Traffic Jam city selection screen rendered from the firmware](docs/cities.png)
+![The three city cards showing example best scores and medals from the automated replay](docs/cities.png)
+
+**See all three high scores on the city screen.** Each card shows your best score and its medal, even during the intro. A dash means you have yet to score a point in a completed round there. The example above uses the automated replay’s scores.
 
 When the game starts, watch for the taxi in Midtown, traffic on the Montréal bridge and glints on the Eiffel Tower. The opening street sounds and animation last eight seconds. Tap **Intro** to stop or replay them. You can choose a city immediately. Returning to the menu leaves the intro off. The saved volume setting applies here too, and the animation works on mute.
 
@@ -14,7 +16,7 @@ When the game starts, watch for the taxi in Midtown, traffic on the Montréal br
 | Montréal | Work crews have closed both outer bridges. Keep the middle crossing open long enough for traffic diverting from the side streets. | 5,000 | 10,000 |
 | Paris | Meter six boulevards feeding the roundabout at the Arc de Triomphe. Keep the exits clear for cars already on the circle. | 12,000 | 24,000 |
 
-Each city has its own best score. Completed rounds below silver earn bronze. The first tap on a city opens its map. Tap a junction to start the clock.
+Completed rounds below silver earn bronze. Tap anywhere on a card, including its score, to open that city. Tap a junction to start the clock.
 
 ![Montréal with one open crossing, two work sites, and approaching traffic](docs/montreal.png)
 
@@ -31,7 +33,7 @@ Tap **About** on the city screen to see the creator of [The Last Outpost Worksho
 - Watch the timer, completed trips, and ten-second flow percentage. Open the downstream light before releasing a long queue. Waiting vehicles outside the map also count toward delays.
 - Earn 100 points per completed trip and 500 for each emergency call answered on time. Each second of accumulated vehicle waiting time costs one point. The score has a floor of zero.
 - Amber badges beside entrances count vehicles waiting off-screen or hidden by the top bar. A **Gridlock** warning means traffic has stopped clearing. An **Overload** warning means at least 64 vehicles are waiting. Get cars through the junctions and bring the backlog below 64 before the countdown expires.
-- Tap pause in the upper right to adjust sound, return to Cities, restart, or resume. Returning to Cities discards the current round. A retry starts with the same arrival schedule. The best score from completed rounds is saved on the board and appears on the pause and results screens.
+- Tap pause in the upper right to adjust sound, return to Cities, restart, or resume. Returning to Cities discards the current round. A retry starts with the same arrival schedule. New records are saved on the board and appear on the city cards, pause menu and results screen.
 
 ### Day, night and rain
 

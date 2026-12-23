@@ -47,20 +47,64 @@ Queue sound events for nonblocking I²S playback. Test at low volume first. Chec
 
 Start with the [Guition specification](https://www.guition.com/icms/upload/fb081940d6fc11f09850077a33e1404f/FTPData/UEditor/file/2026121/1768961095791/JC4827W543%20Specifications-EN.pdf#page=3), [capacitive board configuration](https://devices.esphome.io/devices/guition-jc4827543c/), and [speaker and display pin reference](https://github.com/78/xiaozhi-esp32/blob/main/main/boards/guition/jc4827w543/README.md). Check the actual revision against the NV3041A QSPI display, GT911 touch controller, and NS4168 amplifier on the P7 speaker output before fixing the pin assignments.
 
-## Engine design
+## Architecture
 
-**Hand-written Xtensa LX7 assembly is part of the first playable version.** The game build must execute the assembly routines for the critical simulation work. Keep equivalent C++ implementations in the test build for comparison.
+**Hand-written Xtensa LX7 assembly runs the critical simulation and rendering loops.** Arduino C++ owns game policy, scheduling, and devices. The aim is to spend the majority of computation in the assembly routines. Measure that share on the board with the C++ reference code disabled.
 
-| Component | Responsibilities |
+### Responsibilities and source layout
+
+| Planned location | Work |
 | --- | --- |
-| `src/asm/vehicles.S` | Update speed, braking, following gaps, stop-line limits, and fixed-point lane distances in batches. |
-| `src/asm/junctions.S` | Test movement conflicts, lane capacity, and reservations. Resolve competing requests in a deterministic order. |
-| `src/asm/sprites.S` | Copy RGB565 spans, restore changed regions, and draw masked vehicle sprites. Support clipped edges and odd widths. |
-| Arduino C++ | Initialize peripherals, load city data, collect touch events, schedule signal phases, select routes, update scores, drive menus, and queue sound. |
+| `JC4827W543-traffic-jam.ino`, `sketch.yaml` | Start the Arduino application and define the play and automated-test profiles. |
+| `src/asm/vehicles.S` | Update acceleration, braking, following distances, fixed-point lane positions, and queue spacing in batches. Clamp movement at stop lines to prevent collisions. |
+| `src/asm/junctions.S` | Check lane occupancy, movement conflicts, and exit capacity. Reserve free paths in deterministic order. |
+| `src/asm/sprites.S` | Draw masked vehicle sprites, including clipped edges and odd widths. |
+| `src/asm/pixels.S` | Copy and fill RGB565 spans, restore the background, and handle aligned memory operations and short tails. |
+| `src/engine/` | C++ owns the simulation clock, game state, traffic light timing, route selection, demand, score, and gridlock rules. |
+| `src/graphics/`, `src/cities/` | C++ loads city layouts and assets, prepares draw lists, and runs menus and the renderer. |
+| `src/hardware/` | C++ manages capacitive touch, display transfers, DMA buffer lifetimes, and speaker playback. |
+| `src/testing/` | Replay touches, run C++ reference calculations, check results, and emit serial diagnostics. |
 
-Use preallocated storage and fixed steps. Read the current traffic state, resolve requests, then commit each vehicle once per tick. Keep frequently accessed arrays and DMA staging buffers in internal SRAM. Pass contiguous arrays and counts to assembly through C-compatible functions. Verify shared structure offsets at compile time and follow the Xtensa calling convention.
+### Calling assembly from C++
 
-Start with **20 simulation ticks per second and 30 frames per second** as targets to check on the board. A full RGB565 frame is 261,120 bytes. Sending 30 complete frames per second takes 7.83 MB/s before bus overhead. Compare merged partial updates with full-frame transfers on the same replay. Measure simulation, drawing, display transfer, and touch latency separately. Evaluate the [ESP32-S3 vector instructions](https://www.espressif.com/products/socs/esp32-s3) for the busiest loops.
+Expose the assembly entry points through a shared header with C linkage. Use fixed-width integers and aligned, preallocated arrays. Pass a whole batch of vehicles or a contiguous span of pixels to each call. A junction reservation is a single decision shared by all cars competing for the same space.
+
+```cpp
+extern "C" {
+    void tj_step(Motion* cars, uint32_t count);
+    uint32_t tj_reserve(uint32_t* used, uint32_t mask,
+                        int32_t available, uint32_t green);
+    void tj_sprite(uint16_t* dst, const uint16_t* src, uint32_t pixels);
+    void tj_copy(uint16_t* dst, const uint16_t* src, uint32_t pixels);
+}
+```
+
+Keep assembly independent of Arduino classes. Verify field offsets, sizes, and alignment at compile time. Follow the Xtensa calling convention. Keep active vehicle arrays and DMA staging buffers in internal SRAM and large cached artwork in PSRAM. Evaluate [ESP32-S3 vector instructions](https://www.espressif.com/products/socs/esp32-s3) for the busiest loops against measured scalar performance.
+
+### Dual-core execution
+
+| Initial assignment | Sequence |
+| --- | --- |
+| Core 0, simulation | Consume queued input at the next tick, update signals and routes, compute movement limits, reserve paths, step vehicles, score the result, and publish a complete snapshot. |
+| Core 1, presentation | Poll touch, acknowledge taps immediately, queue commands, interpolate snapshots, draw the frame, submit display transfers, and service audio. |
+
+Core 0 is the sole writer of traffic state. Record the tick when each input takes effect. Publish immutable, tick-numbered snapshots through a synchronized handoff. Never overwrite a snapshot still in use. If rendering falls behind, skip a presentation update and keep the simulation on its fixed clock.
+
+Where the display driver supports overlapping transfers, alternate two staging buffers and release each only when DMA finishes. A full RGB565 frame is 261,120 bytes. At 30 frames per second the display needs 7.83 MB/s before overhead. Compare full transfers and merged partial updates on the same replay before choosing the final transfer strategy.
+
+### Performance and correctness
+
+| Measure | Initial target |
+| --- | --- |
+| Display | 480 × 272 RGB565 at 30 frames per second |
+| Simulation | 20 fixed ticks per second, 50 ms per tick |
+| Load | 100 or more simultaneous vehicles |
+| Touch | Under 50 ms to visible acknowledgment, measured separately from the signal transition |
+| Gameplay allocation | Zero dynamic allocations in the steady-state game loop |
+
+Check every assembly routine against a C++ reference with identical inputs and separate output buffers. Compare state and pixels exactly, including empty queues, full lanes, clipped sprites, and unaligned starts. The play build uses assembly and excludes the reference and replay code.
+
+Use [Arduino Maker Workshop MCP serial capture](docs/testing.md) to report case outcomes and the first mismatch. Time simulation, drawing, display transfer, and touch response separately. Record frame rate, active cars, memory, and audio underruns under load. Verify the core assignments and timing targets on hardware before treating them as achieved.
 
 ## Milestones
 

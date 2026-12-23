@@ -4,11 +4,15 @@ The `midtown-test` profile runs the production traffic engine and renderer. It i
 
 ## Current replay
 
-Each cycle contains 22 checks. It runs fast-forward simulations first, then about ten seconds of timed input and peak traffic. A run is complete when `BEGIN` and `END` share the same run ID and all 22 named results are present. A case counts as passed only if it reports `PASS`.
+Each cycle contains 40 checks. It runs fast-forward simulations first, then 15 seconds of timed input, peak traffic and city selection. A run is complete when `BEGIN` and `END` share the same run ID and all 40 named results are present. A case counts as passed only if it reports `PASS`.
 
 | Checks | Coverage |
 | --- | --- |
 | `assembly` | Compare Xtensa movement, reservations, copies and masked pixel rows with C++ results, including guards and alignment changes. |
+| `cycles` | Measure five assembly paths and a scalar sprite baseline in cycles per call. Use the median of five batches of 64 calls in internal RAM. |
+| `driver`, `balance`, `deterministic`, `memory` | Play five full rounds in each district, check a repeated adaptive round, check simple strategies and monitor free heap and stack. |
+| `detour`, `mtl-selected`, `mtl-drive`, `mtl-repeat`, `mtl-retry`, `mtl-best` | Check Montréal closures, 4,608 route inputs including closed lanes, repeatable results and separate records. |
+| `title`, `choose`, `medals`, `city-return`, `live-city`, `mtl-played`, `stale-tap` | Check city selection from both menus, medal thresholds, four live Montréal taps and rejection of late input from the previous screen. |
 | `turn-kernel` | Verify all 1,025 phases of the assembly interpolation against the C++ calculation on three curves. |
 | `routes` | Check 4,608 seeded route choices for continuity, all 12 exits, route length, zero to two turns, and rush-hour distribution. |
 | `turn-clearance` | Exercise all eight turn geometries, speed reduction, entry and exit continuity, left turns against opposing traffic, and a blocked receiving lane. |
@@ -20,17 +24,71 @@ Each cycle contains 22 checks. It runs fast-forward simulations first, then abou
 | `hold-and-retap`, `clearance`, `opposing-green`, `all-nine` | Exercise touch edges, held input, amber, all-red, the next green and all nine junctions. |
 | `paused`, `sound-level`, `resume`, `invariants`, `restart` | Check clock suspension, volume selection, resumed motion, spacing, path ownership and reset. |
 
-The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 22 checks.
+The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 40 checks.
 
 ### Verify a saved capture
 
-Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete Midtown 4 run with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects duplicate cases. It does not open a port or send anything to the device.
+Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete Cities 2 run with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects duplicate cases. It does not open a port or send anything to the device.
 
-## Board results for Midtown 4
+## Reproduce a desktop sweep
 
-A 35-second capture on COM8 recorded two complete runs of suite 3. All 22 distinct cases passed in each complete run. The first and last partial runs were excluded from that count. The live replay completed left and right turns. The normal 16–24 car sequence averaged 29.0 FPS over 18 nonzero-tick reports, including pause and resume.
+Use a C++17 compiler. These commands run from the repository root. On Windows use the corresponding executable names with the `.exe` suffix.
 
-In the short stress scenario, 102 cars were in the simulation. Eighty-eight to ninety were waiting, so this measures congested traffic. Reports at ticks 19 and 40 showed 28.6–29.3 FPS. A sustained run with 100 moving cars, physical touch latency, speaker quality, and power-cycle verification of the saved best score remain unverified.
+```sh
+c++ -std=c++17 -O2 -DTJ_TEST=1 tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp -o simulate
+./simulate 128 > sweep.csv
+
+c++ -std=c++17 -O2 -DTJ_TEST=1 -DTJ_RENDER=1 -Itools/desktop tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp src/graphics/Renderer.cpp -o display-test
+./display-test
+```
+
+The first command uses the production simulation with portable stand-ins for the Xtensa kernels. A seed starts at 4827543 and increments for each pattern. Each policy gets the same arrivals and may press at most one light per second. Policy 0 touches once and waits. Policy 1 sets the avenues east–west. Policy 2 rotates through all nine junctions. Policy 3 reads the car positions, brake lights and queue badges, then changes the most urgent light. Each round ends naturally or stops at six minutes. The engine checks lane gaps, route legality and intersection ownership every tick.
+
+For the display check, the desktop adapter replaces the memory allocator and draws the real RGB565 artwork. It reconstructs a separate LCD using only the tiles flagged for transfer, then compares every pixel against the composed frame. Run with `--export` in an empty working directory to write raw 480 × 272 RGB565 frames as `.bin` files. The repository previews come from this renderer.
+
+### Strategy comparison
+
+The 128 patterns per district produced 1,024 rounds and 3,002,540 simulation ticks. The run completed without a failed invariant. These are means rounded to whole numbers.
+
+| City | Strategy | Seconds | Trips | Score |
+| --- | --- | ---: | ---: | ---: |
+| Midtown | One tap | 71 | 11 | 0 |
+| Midtown | East–west | 76 | 18 | 0 |
+| Midtown | Rotation | 229 | 260 | 18,446 |
+| Midtown | Queue-aware | 242 | 289 | 21,338 |
+| Montréal | One tap | 83 | 13 | 0 |
+| Montréal | East–west | 80 | 9 | 0 |
+| Montréal | Rotation | 191 | 148 | 8,600 |
+| Montréal | Queue-aware | 201 | 164 | 10,276 |
+
+Queue-aware play outscored rotation in 114 of 128 Midtown patterns and 122 of 128 Montréal patterns. On the built-in Midtown seed, rotation scored 19,590 and the queue-aware player scored 17,023. Human difficulty still needs play testing. The desktop renderer passed 1,727 frame comparisons.
+
+## Cities 2 on the JC4827W543C
+
+Two captures of 57 and 60 seconds through Arduino Maker Workshop on COM8 included 3 complete suite 7 runs. Each passed all 40 checks. Runs cut off at either end of the capture do not count. The first capture contained 21 accelerated round reports. For each report the tick count, trips, taps and score matched the desktop run for the same city, policy and starting seed. The longest reported step plus snapshot during those rounds was 322 microseconds against the 50,000 microsecond tick interval. Free heap was identical before and after every reported ten-round batch.
+
+These are arithmetic means of one-second reports during live play. The samples from the first capture use running mode with a nonzero tick and an average LCD transfer above 100 microseconds to exclude the repeated static snapshot during fast-forward tests. A second can include a screen transition.
+
+| Scene | Samples | Mean FPS |
+| --- | ---: | ---: |
+| Midtown | 19 | 29.9 |
+| Montréal | 10 | 30.0 |
+| 102-car congestion | 5 | 30.0 |
+
+Between 88 and 92 cars were waiting during the 102-car samples. This is a short congestion test. Sustained rendering with 100 moving vehicles remains unverified.
+
+### Assembly timing
+
+Cycles per call from the first capture, in order. The benchmark uses warmed internal buffers with interrupts enabled. The measurements include the call and loop overhead. They do not include LCD transfers or predict the change in overall frame rate. The play linker drops the scalar baseline and test driver.
+
+| Operation | Cycles per call |
+| --- | --- |
+| Update 100 vehicles | 1521, 1532 |
+| Reserve one path | 27, 34 |
+| Interpolate one turn | 55, 72 |
+| Copy 480 pixels | 638, 655 |
+| Draw a 20-pixel row | 100, 139 |
+| Scalar baseline on the same rows | 137, 166 |
 
 ## Earlier renderer comparison
 
@@ -43,34 +101,12 @@ The initial Midtown smoke run used Arduino Maker Workshop MCP on COM8 at 115200 
 
 These are arithmetic means of the once-per-second reports with a nonzero simulation tick. The replay displayed 16–24 vehicles, including paused frames and menu transitions. These measurements do not establish frame rate with 100 cars, physical touch latency, or audio quality.
 
-## Additional replay coverage to implement
-
-1. Feed the GT911 adapter and the test player into one touch event queue. Use the same coordinate transform, hit testing, press and release rules, and pause handling for both. Inject events at the touch boundary so a test cannot directly change a light.
-2. Store each event as a tick, contact ID, phase, and coordinates. Use a fixed traffic seed. During pause, keep the input clock advancing while the simulation clock is frozen.
-3. Start the test suite automatically and repeat it in the test build. Allow time for the accelerated tests before each ten-second replay. Arduino Maker Workshop capture reads output only, so starting a test must never depend on receiving a serial command.
-4. Compare assembly and C++ results on the same initial state and inputs. On the first difference, log the tick, vehicle or pixel index, expected value, actual value, and scenario. Fail the case. Check the game build links the assembly functions and excludes the replay driver.
-
-### Midtown fixture
-
-For the [480 × 272 layout](midtown-480x272.png), use junction centers at x = 77, 218, 359 and y = 66, 150, 234. These are landscape screen coordinates. Convert them to raw touch coordinates with the inverse calibration before injection. Test the real calibration separately.
-
-| Test | Expected observation |
-| --- | --- |
-| Tap all nine centers individually, then the water at (455, 110) | Each center selects only its junction. The water selects nothing. |
-| Hold (218, 150), release, then tap again during amber | Exactly one request and one click. The crossing clears before the opposite green. |
-| Tap just inside and outside the hit area, then drag off the target | The same boundary rule applies to real and injected events. A drag cannot switch a second junction. |
-| Fill the exit lane, then drain it | No car blocks the junction. Vehicles resume in order and keep their spacing. |
-| Replay balanced demand with rotating signals and with one direction always green | Rotation scores higher. External queues continue accruing delay. |
-| Stop a busy network, then reopen the route before the countdown ends | Warning clears when traffic resumes and fewer than 64 cars are waiting. Letting it expire ends the run. |
-| Pause, mute, resume, and retry | No car moves while paused. Muting suppresses audio while feedback remains visible. A fresh retry restores the initial state. |
-| Run full queues and draw clipped, odd-width sprites | Vehicle states and rendered pixels match the C++ reference. Guard bytes around buffers stay intact. |
-
 ## Arduino Maker Workshop MCP workflow
 
 - Start with `list_connected_sketches`. Match the absolute Traffic Jam sketch path. Use `get_project_context` and `list_ports` to confirm the test profile and the attached device. The expected local port is `COM8`.
 - Use `compile_sketch` and check the result. Upload with `upload_sketch` only after a successful current build for the same sketch and profile. Rediscover the port if Windows re-enumerates it.
-- Use `capture_serial_output` with the discovered port, 115200 baud, 35,000 ms, and a 32,768-byte limit for the smoke suite. Print complete newline-terminated records. Opening the port can restart a board. Review the transcript and stop reason after capture completes.
-- Emit a build ID, suite version, seed, and run number. Log `BEGIN`, one `CASE` per scenario, and `END` with expected, passed, and failed counts. The current progress report includes tick, active cars, total waiting vehicles, flow, trips, accepted taps, frame rate, simulation time, drawing time, display time, heap, and PSRAM. Track audio underruns and separate blocked arrivals in a later run.
+- Use `capture_serial_output` with the discovered port, 115200 baud, 57,000 ms, and a 65,536-byte limit for the smoke suite. Print complete newline-terminated records. Opening the port can restart a board. Review the transcript and stop reason after capture completes.
+- Emit a build ID, suite version, seed, and run number. Log `BEGIN`, one `CASE` per scenario, and `END` with expected, passed, and failed counts. The current progress report includes tick, active cars, total waiting vehicles, flow, trips, accepted taps, frame rate, simulation time, drawing time, display time, heap, and PSRAM. Pending arrivals appear separately. Audio underrun instrumentation is still open.
 - Accept only a complete run for the intended build with all expected cases present and passing. Treat missing lines, an unexpected restart, or a truncated run as inconclusive. Capture a fresh full run. For a failure, retain the seed, tick, and first mismatch, fix the issue, and repeat the same case before the full suite.
 - Compare two complete runs for identical traffic state and score. Measure timings separately from the correctness run with the C++ reference disabled.
 

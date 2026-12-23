@@ -103,25 +103,27 @@ tj_copy:
     .type tj_sprite, @function
 tj_sprite:
     entry   a1, 32
-    // Most rows span 20 pixels. Test four pixels at a time so the transparent
-    // margins and nearly empty lamp overlays can skip their stores together.
-    // Keep half-word loads for clipped rows with arbitrary pixel alignment.
+    // At the usual 20-pixel width the atlas is word aligned. Load two
+    // RGB565 pairs at once and skip transparent pairs before extracting.
+    // The destination can still start at an odd pixel. Cropped rows with
+    // unaligned sources use the scalar loop, as do the final 0..3 pixels.
+    bbsi    a3, 1, .Ltj_sprite_pixels
     srli    a5, a4, 2
     loopnez a5, .Ltj_sprite_groups_end
-    l16ui   a6, a3, 0
-    l16ui   a7, a3, 2
-    l16ui   a8, a3, 4
-    l16ui   a9, a3, 6
-    or      a10, a6, a7
-    or      a11, a8, a9
-    or      a10, a10, a11
-    beqz    a10, .Ltj_sprite_next
-    beqz    a6, .Ltj_sprite_1
-    s16i    a6, a2, 0
+    l32i    a6, a3, 0
+    l32i    a7, a3, 4
+    beqz    a6, .Ltj_sprite_2
+    extui   a8, a6, 0, 16
+    extui   a9, a6, 16, 16
+    beqz    a8, .Ltj_sprite_1
+    s16i    a8, a2, 0
 .Ltj_sprite_1:
-    beqz    a7, .Ltj_sprite_2
-    s16i    a7, a2, 2
+    beqz    a9, .Ltj_sprite_2
+    s16i    a9, a2, 2
 .Ltj_sprite_2:
+    beqz    a7, .Ltj_sprite_next
+    extui   a8, a7, 0, 16
+    extui   a9, a7, 16, 16
     beqz    a8, .Ltj_sprite_3
     s16i    a8, a2, 4
 .Ltj_sprite_3:
@@ -132,6 +134,7 @@ tj_sprite:
     addi    a2, a2, 8
 .Ltj_sprite_groups_end:
     extui   a4, a4, 0, 2
+.Ltj_sprite_pixels:
     loopnez a4, .Ltj_sprite_done
     l16ui   a5, a3, 0
     addi    a3, a3, 2

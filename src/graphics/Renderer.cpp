@@ -81,18 +81,21 @@ void interpolate(const Frame& f, uint32_t stamp) {
 
 // Recompose and invalidate only the two exposed river channels. Bound the
 // wake and hull together so the boat disappears underneath each bridge.
-void water(uint32_t tick, bool full) {
+void water(uint32_t tick, bool full, City districtId) {
     static int previousY=-100;
     static uint32_t phase=0;
     const int y=272-int((tick/2)%316);
     const uint32_t wave=tick/5;
-    for (int top=85;top<=169;top+=84) {
-        const int bottom=top+46;
-        if (previousY!=y || phase!=wave || full) mark(414,top,66,46);
-        if (!restoreAll) blit(414,top,66,46,map+top*Width+414,Width,false);
+    const bool port=districtId==City::Montreal;
+    for (int section=0;section<2;++section) {
+        const int top=port ? (section?194:38) : (section?169:85);
+        const int bottom=port ? (section?272:106) : top+46;
+        const int left=port ? 424 : 414;
+        if (previousY!=y || phase!=wave || full) mark(left,top,Width-left,bottom-top);
+        if (!restoreAll) blit(left,top,Width-left,bottom-top,map+top*Width+left,Width,false);
         for (int k=0;k<7;++k) {
-            const int xx=416+(k*41+int(wave%60))%60;
-            const int yy=top+3+(k*11)%40;
+            const int xx=left+2+(k*41+int(wave%60))%(Width-left-6);
+            const int yy=top+3+(k*11)%(bottom-top-6);
             image[yy*Width+xx]=0x3d58;
             image[yy*Width+xx+1]=0x65fa;
             image[yy*Width+xx+2]=0x3537;
@@ -100,14 +103,28 @@ void water(uint32_t tick, bool full) {
         const int start=max(top,y), stop=min(bottom,y+44);
         if (start<stop) blit(440,start,18,stop-start,ferry+(start-y)*18,18);
     }
-    if (phase!=wave || full) mark(278,100,17,17);
+    const bool newWave=phase!=wave || full;
+    previousY=y;
+    phase=wave;
+    if (port) {
+        // Roadworks flash at the closed ends of the two outer bridges.
+        for (int cy=66;cy<=234;cy+=168) {
+            if (newWave) mark(394,cy-14,10,28);
+            blit(394,cy-14,10,28,map+(cy-14)*Width+394,Width,false);
+            if (wave%4<2) for(int k=-10;k<=10;k+=10) {
+                auto* light=image+(cy+k)*Width+398;
+                light[-1]=light[1]=light[-Width]=light[Width]=0xff20;
+                light[0]=0xffff;
+            }
+        }
+        return;
+    }
+    if (newWave) mark(278,100,17,17);
     // A glint rotates around the Midtown fountain.
     constexpr int glint[][2]={{7,0},{5,5},{0,7},{-5,5},{-7,0},{-5,-5},{0,-7},{5,-5}};
     blit(278,100,17,17,map+100*Width+278,Width,false);
     const auto& p=glint[wave%8];
     image[(108+p[1])*Width+286+p[0]]=0xffff;
-    previousY=y;
-    phase=wave;
 }
 
 void restore(int x, int y) {
@@ -118,6 +135,7 @@ void restore(int x, int y) {
 } // namespace
 
 bool begin() {
+    static_assert(sizeof(city)==sizeof(montreal) && sizeof(city)==sizeof(titleScreen));
     static_assert(sizeof(city)==Width*Height*sizeof(uint16_t));
     static_assert(sizeof(cars)==160*640*sizeof(uint16_t));
     static_assert(sizeof(indicators)==40*640*sizeof(uint16_t));
@@ -147,6 +165,14 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         if (changed.full) tj_copy(image,titleScreen,Width*Height);
         return image;
     }
+    static City loaded=City::Midtown;
+    if (s.city!=loaded) {
+        loaded=s.city;
+        tj_copy(map,loaded==City::Montreal ? montreal : city,Width*Height);
+        restoreAll=changed.full=true;
+        oldCount=0;
+        last.tick=0;
+    }
     if (!changed.full && s.mode!=Mode::Running && lastLevel==s.volume &&
         lastHighlight==highlight && f.tick==last.tick) return image;
     if (lastLevel!=s.volume && s.mode==Mode::Paused) mark(175,134,200,8);
@@ -158,6 +184,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     oldTrips=f.trips;
     oldFlow=f.flow;
     oldSeconds=f.tick/20;
+    const bool eraseWarning=lastCountdown>0;
     lastCountdown=f.countdown;
     lastMode=int(s.mode);
     lastLevel=s.volume;
@@ -165,8 +192,13 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     else {
         for (int i=0; i<oldCount; ++i) restore(previous[i].x,previous[i].y);
         tj_copy(image,map,38*Width);
+        // Avoid a full PSRAM restore on every tap and every warning frame.
+        if (eraseWarning) blit(140,170,200,32,map+170*Width+140,Width,false);
+        if (lastHighlight>=0) {
+            const int x=77+141*(lastHighlight%3)-9, y=66+84*(lastHighlight/3)-16;
+            blit(x,y,19,33,map+y*Width+x,Width,false);
+        }
     }
-    water(f.tick,changed.full);
     // Badges sit beside entrances, off the roadway. Clear their previous
     // footprints before composing cars in case a queue has drained.
     constexpr int bx[12] = {14,14,14,52,193,334,465,465,465,102,243,384};
@@ -177,7 +209,9 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         if (oldQueues[i]!=f.hidden[i]) mark(x,y,26,20);
         oldQueues[i]=f.hidden[i];
     }
-    restoreAll = s.mode!=Mode::Running || f.countdown>0 || highlight>=0;
+    // Restore water after removing old badges so a draining queue cannot erase the wake.
+    water(f.tick,changed.full,s.city);
+    restoreAll = s.mode!=Mode::Running;
     for (int j=0; j<9; ++j) {
         int cx=77+141*(j%3), cy=66+84*(j/3);
         if(lamps[j]!=f.signals[j] || j==highlight || j==lastHighlight)
@@ -244,7 +278,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
             for (int i=0;i<24;++i) image[y*Width+190+48*s.volume+i]=0x6fb9;
     } else if (s.mode==Mode::Finished) {
         blit(64,21,352,230,endPanel,352);
-        blit(283,35,112,32,ratingBadges+rating(f.score)*112*32,112);
+        blit(283,35,112,32,ratingBadges+rating(f.score,s.city)*112*32,112);
         number(131,98,int(f.trips),true);
         number(240,98,f.score,true);
         number(349,98,s.best,true);

@@ -106,13 +106,19 @@ Check every assembly routine against a C++ reference with identical inputs and s
 
 Use [Arduino Maker Workshop MCP serial capture](docs/testing.md) to report case outcomes and the first mismatch. Time simulation, drawing, display transfer, and touch response separately. Record frame rate, active cars, memory, and audio underruns under load. Verify the core assignments and timing targets on hardware before treating them as achieved.
 
-## Midtown implementation
+## Implementation
 
 Core 0 publishes traffic snapshots through a one-item queue. Core 1 collects input, interpolates cars, and sends changed 16 × 16 tiles to the display. The audio task runs independently. The [four original assembly routines](src/asm/TrafficKernels.S) now work alongside [quarter-circle interpolation](src/asm/Turn.S).
 
 The [route planner](src/engine/Routes.cpp) chooses one of 12 destination lanes before a vehicle enters. Its route can be straight, cross the grid with one turn, or reach a parallel road with two turns. Each pending car retains its original arrival time so holding a queue cannot change the rush-hour destination mix.
 
 A turn reserves its path and enough room to merge into the next block. Right turns reserve the near corner, straight vehicles reserve two quadrants, and left turns reserve the entire junction. A car already committed to a movement clears it before another direction receives green. The renderer uses 32 vehicle headings, flashing amber indicators, and rear brake lamps.
+
+Montréal is the second playable city. Its [district](src/cities/District.h) disables the outer two bridges in both directions. Westbound traffic can only enter at the middle span. The route planner directs eastbound detours onto the center street before crossing the river. The two cities use the same 3 × 3 junction coordinates. A city with roundabouts or left-hand traffic will require additional geometry and conflict rules.
+
+The title screen offers both districts. Compact transit buses, delivery trucks and taxis use the same 19-pixel spacing as cars. A ferry travels behind bridge decks. Fountain reflections and construction beacons use the same fixed simulation clock. Each city has its own record and medal thresholds. The results show whole-round flow and the longest continuous wait, including time outside the visible map.
+
+An automated player compares four strategies on each city with a one-tap-per-second limit. The [desktop tests](docs/testing.md) reuse the traffic engine and renderer. The board runs real Xtensa kernels, compares them with reference results and measures cycle counts. Timing a kernel in isolation does not establish the fraction of the total frame spent in assembly.
 
 The [hardware test suite](docs/testing.md) covers routing, spacing, signal changes, seeded retries, terminal scoring, the assembly kernels and a short 102-car queue test. Physical touch calibration and audio quality still need a hands-on check.
 
@@ -123,7 +129,8 @@ The [hardware test suite](docs/testing.md) covers routing, spacing, signal chang
 - [x] **3. Connect nine intersections.** Add the Midtown road network, assembly sprite drawing, turn paths, and downstream queues. Demonstrate a coordinated green wave across three lights.
 - [x] **4. Finish a round.** Add rising demand, flow, scoring, audio, pause, gridlock, results, and retry. Confirm identical results for the same seed and touches.
 - [ ] **5. Test peak traffic.** Run the [on-board test plan](docs/testing.md) via Arduino Maker Workshop MCP. Review timing, memory, sound, and errors. Verify the play build with physical touch.
-- [ ] **6. Add another city.** Load a second layout from city data and give it a distinct traffic problem. Start with a Montreal-inspired bridge bottleneck and construction detour.
+- [x] **6. Add another city.** Montréal uses a single bridge, two construction closures and traffic detours.
+- [x] **7. Compare strategies and polish both cities.** Run repeatable desktop and hardware tests, add vehicle varieties, animated scenery, illustrated navigation, medals and detailed results.
 
 ## Later cities and modes
 

@@ -20,13 +20,13 @@ struct Frame {
     uint8_t hidden[12]; // Waiting beyond a map edge or behind the status bar.
     uint32_t tick, trips, waiting, leftTurns, rightTurns;
     int flow, score, countdown;
-    uint32_t longestWait, roundFlow;  // Seconds stopped, whole-round moving percentage.
+    uint32_t pending, longestWait, roundFlow;  // Seconds stopped, whole-round moving percentage.
     bool over, overloaded;
 };
 
 class Game {
 public:
-    void reset(uint32_t seed);
+    void reset(uint32_t seed, City city=City::Midtown);
     bool tap(int junctionIndex);
     void step();
     void snapshot(Frame& out) const;
@@ -71,6 +71,7 @@ private:
     uint32_t leftTurns_, rightTurns_;
     uint64_t delayTicks_, vehicleTicks_;
     uint32_t worstStop_;
+    City city_;
     bool over_, wrongExit_;
     uint32_t randomWord();
     uint32_t nextArrival(int lane, uint32_t scheduled) const;

@@ -1,0 +1,88 @@
+// Reconstruct the LCD from only the dirty tiles the device would transfer.
+// Compare every RGB565 word with the composited frame, including frames
+// after menu switches, badge changes, removed cars and a paused clock.
+#include "../../src/graphics/Renderer.h"
+#include <string.h>
+
+extern "C" void tj_copy(uint16_t* dst, const uint16_t* src, uint32_t n) {
+    memcpy(dst,src,n*2);
+}
+extern "C" void tj_sprite(uint16_t* dst, const uint16_t* src, uint32_t n) {
+    for (uint32_t i=0;i<n;++i) if (src[i]) dst[i]=src[i];
+}
+
+namespace {
+uint16_t lcd[480*272];
+int errors=0, frames=0;
+bool exportFrames=false;
+void draw(const Screen& s,const char* name=nullptr,int j=-1,int age=43000) {
+    const auto* img=Renderer::paint(s,j,s.stamp+age);
+    const auto& changes=Renderer::damage();
+    ++frames;
+    for (int y=0;y<272;++y) for (int x=0;x<480;++x) {
+        const int i=y*480+x;
+        if (changes.full || (changes.rows[y/16]&(1u<<(x/16)))) lcd[i]=img[i];
+        if (lcd[i]!=img[i]) {
+            if (++errors<=10) fprintf(stderr,"Missed %d,%d frame=%d mode=%d tick=%u\n",
+                                      x,y,frames,int(s.mode),s.frame.tick);
+            lcd[i]=img[i];
+        }
+    }
+    if (name && exportFrames) {
+        FILE* fp=fopen(name,"wb");
+        if (!fp || fwrite(img,2,480*272,fp)!=480*272) ++errors;
+        if (fp) fclose(fp);
+    }
+}
+}
+
+int main(int argc,char** argv) {
+    exportFrames=argc==2 && !strcmp(argv[1],"--export");
+    if (!Renderer::begin()) return 1;
+    Screen s{};
+    s.stamp=100000;
+    s.mode=Mode::Title;
+    draw(s,"title.bin");
+    for (int city=0;city<2;++city) {
+        s.city=City(city);
+        s.best=0;
+        s.volume=2;
+        Game g;
+        g.reset(4827543,s.city);
+        Driver driver;
+        s.mode=Mode::Ready;
+        g.snapshot(s.frame);
+        draw(s,city?"mtl-ready.bin":"ready.bin");
+        s.mode=Mode::Running;
+        for (int i=0;i<7200;++i) {
+            const int j=driver.choose(Policy::Adaptive,s.frame);
+            if (j>=0) g.tap(j);
+            g.step();
+            g.snapshot(s.frame);
+            s.stamp+=50000;
+            if (i<240 || i%10==0 || s.frame.over) {
+                const char* image=nullptr;
+                if (i==800) image=city?"mtl-mid.bin":"mid.bin";
+                if (i==3050) image=city?"mtl-rush.bin":"rush.bin";
+                if (i<240) draw(s,nullptr,j,11000);
+                draw(s,image,j);
+            }
+            if (i==175) {
+                s.mode=Mode::Paused;
+                draw(s,"pause.bin");
+                s.volume=3;
+                draw(s);
+                s.mode=Mode::Running;
+            }
+            if (s.frame.over) break;
+        }
+        if (!s.frame.over) ++errors;
+        s.best=s.frame.score;
+        s.mode=Mode::Finished;
+        draw(s,city?"mtl-end.bin":"end.bin");
+        s.mode=Mode::Title;
+        draw(s);
+    }
+    printf("frames=%d errors=%d\n",frames,errors);
+    return errors?1:0;
+}

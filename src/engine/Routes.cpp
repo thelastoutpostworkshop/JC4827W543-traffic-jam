@@ -15,9 +15,9 @@ int laneAt(int direction, int x, int y) {
 }
 }  // namespace
 
-Route planRoute(int lane, int next, uint32_t hash, uint32_t arrivalTick) {
+Route planRoute(int lane, int next, uint32_t hash, uint32_t arrivalTick, City city) {
     Route result = {};
-    if (lane < 0 || lane >= 12 || next < 0 || next > 2) return result;
+    if (lane < 0 || lane >= 12 || next < 0 || next > 2 || !district(city).inbound(lane)) return result;
 
     // Mix the car's identity independently of its color and speed.
     hash ^= hash >> 15;
@@ -29,7 +29,7 @@ Route planRoute(int lane, int next, uint32_t hash, uint32_t arrivalTick) {
     const int heading = lane / 3;
     const int cross = (heading & 1) ^ 1;  // East or south.
     const int side = lane % 3;
-    const int turnAt = coordinate(heading, bend);
+    int turnAt = coordinate(heading, bend);
 
     // Choose an exit on the current street (30%), a crossing street (50%)
     // or a parallel street (20%). Favor river bridges for rush-hour arrivals.
@@ -40,6 +40,16 @@ Route planRoute(int lane, int next, uint32_t hash, uint32_t arrivalTick) {
         exitSide = turnAt;
     } else if (roll >= 80) {
         exitSide = (side + 1 + ((hash >> 16) & 1u)) % 3;
+    }
+    // The two waterfront work sites are closed in both directions. Cars from
+    // the west change rows at their chosen avenue. Cross traffic turns at the
+    // central street unless a preplaced car is already beyond that turn.
+    if (exitDir==0 && !district(city).outbound(exitSide)) {
+        exitSide=1;
+        if (heading&1) {
+            if (next<=1) turnAt=1;
+            else { exitDir=heading; exitSide=side; }
+        }
     }
     result.destination = uint8_t(exitDir * 3 + exitSide);
 
@@ -64,6 +74,33 @@ Route planRoute(int lane, int next, uint32_t hash, uint32_t arrivalTick) {
 }
 
 #if TJ_TEST
+bool detourTest() {
+    uint32_t exits=0, diversions=0;
+    for (int lane=0;lane<12;++lane) for (int n=0;n<3;++n) {
+        for (uint32_t k=0;k<128;++k) {
+            const auto r=planRoute(lane,n,k*70139u,1800,City::Montreal);
+            if (lane==6 || lane==8) { if (r.length) return false; continue; }
+            if (!r.length || r.length>5 || r.destination>=12 || r.destination==0 || r.destination==2)
+                return false;
+            exits|=1u<<r.destination;
+            if ((lane==0 || lane==2) && r.destination==1) ++diversions;
+            int dir=lane/3;
+            int x=(dir&1)?lane%3:coordinate(dir,n), y=(dir&1)?coordinate(dir,n):lane%3;
+            for (int i=0;i<r.length;++i) {
+                const int out=r.lanes[i]/3;
+                if (x<0 || x>2 || y<0 || y>2 || out>=4 || (out^dir)==2 ||
+                    r.lanes[i]!=laneAt(out,x,y)) return false;
+                dir=out;
+                x+=DX[out];
+                y+=DY[out];
+            }
+            if ((x>=0 && x<3 && y>=0 && y<3) || r.lanes[r.length-1]!=r.destination)
+                return false;
+        }
+    }
+    return exits==0xffa && diversions>100;
+}
+
 bool routesSelfTest() {
     uint32_t distribution[3] = {};
     uint32_t east[2] = {};

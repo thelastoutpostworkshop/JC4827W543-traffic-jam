@@ -7,7 +7,6 @@ constexpr int Q = 32;  // Lane distances in 1/32 px, speeds in those units per t
 constexpr int Hz = 20, Gap = 19*Q, Stop = 29*Q, Clear = 26*Q;
 constexpr int Amber = 12, AllRed = 6, Grace = 5*Hz, Warning = 15*Hz;
 constexpr int X[] = {77, 218, 359}, Y[] = {66, 150, 234};
-constexpr uint8_t Initial[] = {1, 0, 0, 0, 0, 1, 0, 1, 0};
 constexpr int DX[] = {1, 0, -1, 0}, DY[] = {0, 1, 0, -1};
 constexpr int Far = 1024*Q;
 int smaller(int a, int b) { return a < b ? a : b; }
@@ -61,8 +60,9 @@ uint32_t Game::nextArrival(int lane, uint32_t scheduled) const {
     n ^= n >> 16;
     n *= 0x7feb352du;
     n ^= n >> 15;
-    const int interval = 9*Hz - smaller(6*Hz,scheduled/40);
-    const int rush = scheduled>=1200 && scheduled<3600 && lane<3 ? 15 : 0;
+    const auto& map=district(city_);
+    const int interval = map.interval - smaller(6*Hz,scheduled/map.ramp);
+    const int rush = scheduled>=1200 && scheduled<3600 && lane<3 ? map.rushAdvance : 0;
     return scheduled + interval - rush + n%(4*Hz+1);
 }
 
@@ -77,15 +77,18 @@ void Game::spawn(int lane, int distance, int next, uint32_t scheduled) {
     const unsigned paint = (id ^ (id>>12)) % 16;
     cars_[count_] = {uint8_t(lane), uint8_t(next), uint8_t(paint<14?id%6:paint-8), cruise, false,
                      uint16_t((serial<<4) | uint32_t(lane)),
-                     planRoute(lane,next,id,scheduled), 0, false, tick_-scheduled};
+                     planRoute(lane,next,id,scheduled,city_), 0, false, tick_-scheduled};
     motion_[count_++] = {distance, cruise, Far, cruise};
 }
 
-void Game::reset(uint32_t seed) {
+void Game::reset(uint32_t seed, City city) {
     memset(this, 0, sizeof(*this));
+    city_=city;
+    const auto& map=district(city_);
     seed_ = rng_ = seed ? seed : 1;
-    for (int j = 0; j < 9; ++j) signals_[j].phase = Initial[j];
+    for (int j = 0; j < 9; ++j) signals_[j].phase = map.signals[j];
     for (int lane = 0; lane < 12; ++lane) {
+        if (!map.inbound(lane)) continue;
         const int next = (lane + lane / 3) % 3;
         const int offset = int(randomWord() % 21) * Q;
         const int stop = center(lane, next) - Stop;
@@ -220,6 +223,7 @@ void Game::step() {
 
     uint32_t pending = 0;
     for (int lane=0; lane<12; ++lane) {
+        if (!district(city_).inbound(lane)) continue;
         Lane& road = lanes_[lane];
         if (tick_>=road.due) {
             if (!road.pending) road.oldest = road.due;
@@ -309,8 +313,11 @@ void Game::snapshot(Frame& out) const {
     for (int i=0; i<9; ++i) out.signals[i] = signals_[i].phase;
     out.count = count_;
     out.overloaded = waiting_ >= 64;
-    for (int lane=0; lane<12; ++lane)
+    out.pending=0;
+    for (int lane=0; lane<12; ++lane) {
+        out.pending+=lanes_[lane].pending;
         out.hidden[lane] = lanes_[lane].pending>99 ? 99 : lanes_[lane].pending;
+    }
     for (int i=0; i<count_; ++i) {
         place(i,out.cars[i]);
         const int lane = cars_[i].lane;
@@ -333,6 +340,8 @@ bool Game::valid() const {
             int dx = pos-motion_[k].pos;
             if (dx>-Gap && dx<Gap) return false;
         }
+        if (!district(city_).outbound(c.route.destination) ||
+            (!c.next && !district(city_).inbound(lane))) return false;
         if (c.next==3) {
             if (c.crossing || lane!=c.route.destination) return false;
             continue;

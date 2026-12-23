@@ -27,16 +27,20 @@ extern "C" void tj_turn(TurnPoint* out,const TurnPoint* a,uint32_t phase) {
     out->forward=(a[idx].forward*(64-f)+a[idx+1].forward*f+32)/64;
     out->lateral=(a[idx].lateral*(64-f)+a[idx+1].lateral*f+32)/64;
 }
+#if TJ_RENDER
+#include "desktop/verify.h"
+#else
 int main(int argc,char**argv) {
     int seeds=argc>1?atoi(argv[1]):16;
     if (seeds<=0 || seeds>10000) return 2;
     if (!trafficSelfTest() || !turnTrafficTest() || !rushTest() ||
-        !gridlockTest() || !routesSelfTest() || !waveTest()) return 3;
-    puts("seed,policy,ticks,trips,score,waiting,taps,peak,peakMoving");
+        !gridlockTest() || !detourTest() || !routesSelfTest() || !waveTest()) return 3;
+    puts("city,seed,policy,ticks,trips,score,waiting,taps,peak,peakMoving");
+    for (int city=0;city<2;city++)
     for (int s=0;s<seeds;s++) for (int p=0;p<4;++p) {
         uint32_t seed=4827543u+s;
         Game g;
-        g.reset(seed);
+        g.reset(seed,City(city));
         Frame f{};
         TouchFilter touch;
         Driver driver;
@@ -48,17 +52,18 @@ int main(int argc,char**argv) {
                 if (g.tap(junction(junctionCenter(j)))) ++taps;
                 touch.pressed(false);
             }
+            if (f.over) break;
             g.step();
             if (!g.valid()) {
-                fprintf(stderr,"Invalid state seed=%u policy=%d t=%d\n",seed,p,t);
+                fprintf(stderr,"Invalid state city=%d seed=%u policy=%d t=%d\n",city,seed,p,t);
                 return 4;
             }
             if (peak<f.count) peak=f.count;
-            if (moving<f.count-int(f.waiting)) moving=f.count-int(f.waiting);
-            if (f.over) break;
+            if (moving<f.count-int(f.waiting-f.pending)) moving=f.count-int(f.waiting-f.pending);
         }
         g.snapshot(f);
-        printf("%u,%d,%u,%u,%d,%u,%d,%d,%d\n",seed,p,f.tick,f.trips,f.score,f.waiting,taps,peak,moving);
+        printf("%d,%u,%d,%u,%u,%d,%u,%d,%d,%d\n",city,seed,p,f.tick,f.trips,f.score,f.waiting,taps,peak,moving);
     }
     return 0;
 }
+#endif

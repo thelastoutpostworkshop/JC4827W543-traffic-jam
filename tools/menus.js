@@ -163,9 +163,9 @@ module.exports = async function menus({ start, add, box, centered, label, button
     add('</g>');
     box(0, 0, 216, 185, 17, 'none', 0.84, '6689a6', 1);
     label(14, 144, east ? 'Midtown' : 'Montréal', 22, 'ffffff', 750);
-    label(15, 166, east ? 'New York rush hour' : 'Bridge detour  ·  Soon', 13, pale, 500);
-    if (east) dot(181, 149, 21, mint);
-    if (east) path('M174 149H188M182 142L189 149L182 156', null, navy, 3);
+    label(15, 166, east ? 'New York rush hour' : 'Bridge detour', 13, pale, 500);
+    dot(181, 149, 21, mint);
+    path('M174 149H188M182 142L189 149L182 156', null, navy, 3);
     add('</g>');
   }
   await bake('titleScreen', 480, 272);

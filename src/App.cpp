@@ -18,6 +18,8 @@ Preferences settings;
 bool started = false;
 Screen view{};
 TouchFilter finger;
+Mode painted=Mode::Title;
+City paintedCity=City::Midtown;
 int highlight = -1;
 uint32_t clearAt = 0;
 uint8_t savedLevel = 1;
@@ -25,8 +27,17 @@ uint8_t savedLevel = 1;
 // This state is private to the simulation task after initialization.
 Game game;
 Screen state{};
+int records[2]{};
+void finishRound() {
+    if (state.mode!=Mode::Running || !state.frame.over) return;
+    state.mode=Mode::Finished;
+    if (state.frame.score>state.best)
+        records[int(state.city)]=state.best=state.frame.score;
+}
+
 void restart() {
-    game.reset(Seed);
+    game.reset(Seed,state.city);
+    state.best=records[int(state.city)];
     state.mode = Mode::Ready;
     state.taps = 0;
     game.snapshot(state.frame);
@@ -34,7 +45,10 @@ void restart() {
 
 void handle(Point p) {
     if (state.mode==Mode::Title) {
-        if (p.y>=68 && p.y<264 && p.x>=12 && p.x<240) restart();
+        if (p.y>=68 && p.y<264 && p.x>=12 && p.x<468) {
+            state.city=p.x<240 ? City::Midtown : City::Montreal;
+            restart();
+        }
     } else if (state.mode==Mode::Finished) {
         if (p.y>=177 && p.y<246 && p.x>=72 && p.x<408) {
             if (p.x<240) state.mode=Mode::Title;
@@ -60,8 +74,7 @@ void handle(Point p) {
 }
 
 #if TJ_TEST
-// The capture connection is read-only. Repeat a whole suite every ten
-// seconds so attaching mid-run never requires a command or a board reset.
+// Repeat the suite so attaching mid-run never requires a serial command.
 uint32_t run = 0, savedTick = 0;
 int cases = 0, failed = 0;
 TouchFilter synthetic;
@@ -102,8 +115,9 @@ Result drive(Policy policy) {
         if (!(t%128)) vTaskDelay(1);
     }
     const auto& f=state.frame;
-    Serial.printf("DRIVE policy=%d ticks=%u trips=%u score=%d taps=%u peak=%u max_us=%u\n",
-                  int(policy),f.tick,f.trips,f.score,state.taps,peak,maxStep);
+    finishRound();
+    Serial.printf("DRIVE city=%d policy=%d ticks=%u trips=%u score=%d taps=%u peak=%u max_us=%u\n",
+                  int(state.city),int(policy),f.tick,f.trips,f.score,state.taps,peak,maxStep);
     return {f.tick,f.trips,f.score};
 }
 void strategies() {
@@ -117,6 +131,32 @@ void strategies() {
     check("balance",rotation.score>mainRoad.score && smart.score>mainRoad.score);
     check("deterministic",smart.ticks==replay.ticks && smart.trips==replay.trips &&
           smart.score==replay.score);
+    const int midtownBest=state.best;
+    click(125,211);
+    click(350,120);
+    check("mtl-selected",state.city==City::Montreal && state.mode==Mode::Ready &&
+          state.frame.count==13 && state.frame.signals[5]==0);
+    const auto mtlIdle=drive(Policy::Idle);
+    const auto mtlMain=drive(Policy::Arterial);
+    const auto mtlRotate=drive(Policy::Rotation);
+    const auto mtl=drive(Policy::Adaptive);
+    check("mtl-drive",state.healthy && state.mode==Mode::Finished &&
+          mtl.trips>mtlIdle.trips && mtl.score>mtlMain.score && mtlRotate.score>0 &&
+          state.frame.longestWait && state.frame.roundFlow<100);
+    const Command stale{{359,234},Mode::Running,City::Montreal};
+    const Command retry{{337,201},Mode::Finished,City::Montreal};
+    check("stale-tap",!stale.applies(state) && retry.applies(state));
+    const int record=state.best;
+    click(337,201);
+    check("mtl-retry",state.mode==Mode::Ready && state.city==City::Montreal &&
+          state.best==record && !state.frame.tick && !state.taps);
+    const auto again=drive(Policy::Adaptive);
+    check("mtl-repeat",mtl.score==again.score && mtl.trips==again.trips && mtl.ticks==again.ticks);
+    click(120,210);
+    check("city-return",state.mode==Mode::Title);
+    click(126,100);
+    check("mtl-best",record>=mtl.score && state.city==City::Midtown &&
+          state.best==midtownBest && state.mode==Mode::Ready);
     const size_t after=ESP.getFreeHeap();
     Serial.printf("STRESS before=%u after=%u min=%u stack=%u\n",unsigned(before),
                   unsigned(after),ESP.getMinFreeHeap(),unsigned(uxTaskGetStackHighWaterMark(nullptr)));
@@ -127,7 +167,8 @@ void replay(int i) {
     if(i==0) {
         ++run;
         cases=failed=0;
-        Serial.printf("BEGIN build=midtown-6 suite=5 run=%u seed=%u\n",run,Seed);
+        state.city=City::Midtown;
+        Serial.printf("BEGIN build=cities-2 suite=7 run=%u seed=%u\n",run,Seed);
         restart();
         state.volume=0;
         state.healthy=true;
@@ -135,6 +176,7 @@ void replay(int i) {
         check("cycles",tj_bench());
         check("turn-kernel",turnSelfTest());
         check("routes",routesSelfTest());
+        check("detour",detourTest());
         check("traffic",trafficSelfTest());
         check("turn-clearance",turnTrafficTest());
         check("rush",rushTest());
@@ -146,7 +188,8 @@ void replay(int i) {
         check("title",state.mode==Mode::Title);
         click(100,116);
         check("choose",state.mode==Mode::Ready && !state.frame.tick);
-        check("medals",rating(0)==0 && rating(7999)==0 && rating(8000)==1 && rating(18000)==2);
+        check("medals",rating(0)==0 && rating(7999)==0 && rating(8000)==1 && rating(18000)==2 &&
+              rating(5000,City::Montreal)==1 && rating(10000,City::Montreal)==2);
         check("mapping",junction({53,42})==0 && junction({52,42})==-1 &&
               junction({101,66})==-1 && junction({455,110})==-1);
     }
@@ -180,7 +223,21 @@ void replay(int i) {
     }
     if(i==195) {
         check("peak-run",state.frame.tick==53 && state.healthy && game.valid());
-        Serial.printf("END build=midtown-6 run=%u expected=30 cases=%d passed=%d failed=%d\n",
+        click(456,20);
+        click(126,201);
+    }
+    if (i==208) {
+        click(350,120);
+        check("live-city",state.city==City::Montreal && state.mode==Mode::Ready);
+    }
+    if (i==218) click(359,150);
+    if (i==236) click(218,66);
+    if (i==250) click(218,234);
+    if (i==270) click(218,150);
+    if (i==295) {
+        check("mtl-played",state.taps==4 && state.mode==Mode::Running &&
+              state.healthy && game.valid() && state.frame.tick==77);
+        Serial.printf("END build=cities-2 run=%u expected=40 cases=%d passed=%d failed=%d\n",
                       run,cases,cases-failed,failed);
     }
 }
@@ -191,19 +248,17 @@ void simulate(void*) {
     uint32_t phase=0;
     for (;;) {
 #if TJ_TEST
-        replay(phase++%200);
-        if (phase%200==1) wake=xTaskGetTickCount(); // exclude fast-forward self-tests
+        replay(phase++%300);
+        if (phase%300==1) wake=xTaskGetTickCount(); // exclude fast-forward self-tests
 #else
-        Point p;
-        while(xQueueReceive(commands,&p,0)==pdTRUE) handle(p);
+        Command input;
+        while (xQueueReceive(commands,&input,0)==pdTRUE)
+            if (input.applies(state)) handle(input.point);
 #endif
         const uint32_t start=micros();
         if(state.mode==Mode::Running) game.step();
         game.snapshot(state.frame);
-        if(state.mode==Mode::Running && state.frame.over) {
-            state.mode=Mode::Finished;
-            if(state.frame.score>state.best) state.best=state.frame.score;
-        }
+        finishRound();
         state.stepUs=micros()-start;
 #if TJ_TEST
         state.healthy &= game.valid();
@@ -219,7 +274,8 @@ void pollTouch() {
     Point p{};
     const bool down=Board::touch(p.x,p.y);
     if (!finger.pressed(down)) return;
-    if (xQueueSend(commands,&p,0)!=pdTRUE) return;
+    const Command input{p,painted,paintedCity};
+    if (xQueueSend(commands,&input,0)!=pdTRUE) return;
     if(view.mode==Mode::Running || view.mode==Mode::Ready) {
         highlight=junction(p);
         clearAt=millis()+115;
@@ -261,7 +317,8 @@ void updateView() {
     if(old!=Mode::Finished && view.mode==Mode::Finished) {
         Board::cue(3);
 #if !TJ_TEST
-        if(view.best>settings.getInt("best",0)) settings.putInt("best",view.best);
+        const char* key=district(view.city).bestKey;
+        if(view.best>settings.getInt(key,0)) settings.putInt(key,view.best);
 #endif
     }
     else if(old==Mode::Title && view.mode==Mode::Ready) Board::cue(1);
@@ -276,17 +333,17 @@ void startTrafficJam() {
     // Drop diagnostics under backpressure instead of stalling either core.
     Serial.setTxTimeoutMs(0);
     delay(250);
-    Serial.printf("Traffic Jam | Midtown 6 | test=%d\n",TJ_TEST);
+    Serial.printf("Traffic Jam | Cities 2 | test=%d\n",TJ_TEST);
     if (!Board::begin() || !Renderer::begin()) return;
     snapshots=xQueueCreate(1,sizeof(Screen));
-    commands=xQueueCreate(16,sizeof(Point));
+    commands=xQueueCreate(16,sizeof(Command));
     if(!snapshots || !commands) return;
 #if TJ_TEST
     savedLevel=0;
 #else
     if(settings.begin("traffic-jam",false)) {
         savedLevel=settings.getUChar("volume",1);
-        state.best=settings.getInt("best",0);
+        for (int i=0;i<2;++i) records[i]=settings.getInt(district(City(i)).bestKey,0);
     }
     if(savedLevel>3) savedLevel=1;
 #endif
@@ -310,20 +367,26 @@ void updateTrafficJam() {
     updateView();
     uint32_t t=micros();
     if (int32_t(t-deadline)<0) {delay(1);return;}
-    deadline=t+33333;
+    // Keep the 30 Hz cadence across sub-millisecond scheduler jitter. A full
+    // screen transfer can miss a frame, so never accumulate catch-up work.
+    if (int32_t(t-deadline)>=33333) deadline=t;
+    deadline+=33333;
     if(highlight>=0 && int32_t(millis()-clearAt)>=0) highlight=-1;
     const auto *image=Renderer::paint(view,highlight,t);
     uint32_t drawn=micros();
     sendChanges(image);
+    painted=view.mode;
+    paintedCity=view.city;
     draw+=drawn-t;
     send+=micros()-drawn;
     ++frames;
     const uint32_t now=millis();
     if(now-report>=1000) {
         char reportLine[288];
-        int len=snprintf(reportLine,sizeof(reportLine),"MIDTOWN test=%d tick=%u cars=%d waiting=%u flow=%d trips=%u taps=%u left=%u right=%u "
+        int len=snprintf(reportLine,sizeof(reportLine),"%s test=%d mode=%d tick=%u cars=%d waiting=%u pending=%u flow=%d trips=%u taps=%u left=%u right=%u "
                       "fps=%.1f sim_us=%u draw_us=%u lcd_us=%u heap=%u psram=%u\n",
-            TJ_TEST,view.frame.tick,view.frame.count,view.frame.waiting,view.frame.flow,
+            view.mode==Mode::Title ? "TITLE" : view.city==City::Midtown ? "MIDTOWN" : "MONTREAL",
+            TJ_TEST,int(view.mode),view.frame.tick,view.frame.count,view.frame.waiting,view.frame.pending,view.frame.flow,
             view.frame.trips,view.taps,view.frame.leftTurns,view.frame.rightTurns,frames*1000.f/(now-report),view.stepUs,
             draw/frames,send/frames,ESP.getFreeHeap(),ESP.getPsramSize());
         if (len>0 && len<int(sizeof(reportLine)) && Serial.availableForWrite()>=len)

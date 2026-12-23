@@ -1,12 +1,15 @@
 #pragma once
 
 #include "../asm/Kernels.h"
+#include "Routes.h"
 
-// Direction increases clockwise from east. Positions are sprite centers.
+// Headings are clockwise from east in 1/32 revolutions.
 struct CarView {
     int16_t x, y;
-    uint8_t dir, color;
+    uint8_t heading, color;
     uint16_t id;
+    int8_t indicator; // -1 left, +1 right
+    bool braking;
 };
 
 struct Frame {
@@ -14,12 +17,12 @@ struct Frame {
     int count;
     // Row-major. 0/1 horizontal/vertical green, 2/3 amber, 4 all red.
     uint8_t signals[9];
-    uint32_t tick, trips, waiting;
+    uint8_t hidden[12]; // Waiting beyond a map edge or behind the status bar.
+    uint32_t tick, trips, waiting, leftTurns, rightTurns;
     int flow, score, countdown;
-    bool over;
+    bool over, overloaded;
 };
 
-// One owner advances the world at 20 Hz. Readers only receive snapshots.
 class Game {
 public:
     void reset(uint32_t seed);
@@ -27,24 +30,35 @@ public:
     void step();
     void snapshot(Frame& out) const;
     bool valid() const;
+#if TJ_TEST
+    void peakFixture();
+#endif
 
 private:
     struct Car {
         uint8_t lane, next, color, cruise;
         bool crossing;
         uint16_t id;
+        Route route;
+        uint8_t leg;
+        bool braking;
+        uint8_t outgoing() const { return route.lanes[leg]; }
+        int bend() const {
+            if (leg >= route.length) return 0;
+            const int delta = (outgoing()/3 + 4 - lane/3) % 4;
+            return delta == 3 ? -1 : delta;
+        }
     };
     struct Signal {
         uint32_t used;
         uint8_t phase, target, timer;
     };
     struct Lane {
-        uint32_t due, pending, serial;
+        uint32_t due, pending, serial, oldest;
     };
     struct Sample {
         uint16_t moving, total;
     };
-    // Within each lane, older cars always precede younger ones.
     alignas(16) Motion motion_[128];
     Car cars_[128];
     Signal signals_[9];
@@ -52,16 +66,27 @@ private:
     Sample history_[200];
     int count_, blockedTicks_;
     uint32_t tick_, trips_, waiting_, seed_, rng_, movingSum_, totalSum_;
+    uint32_t leftTurns_, rightTurns_;
     uint64_t delayTicks_;
-    bool over_;
+    bool over_, wrongExit_;
     uint32_t randomWord();
-    void spawn(int lane, int distance, int next);
+    uint32_t nextArrival(int lane, uint32_t scheduled) const;
+    void spawn(int lane, int distance, int next, uint32_t scheduled = 0);
     void updateSignals();
+    void place(int i, CarView& view) const;
 #if TJ_TEST
     friend bool trafficSelfTest();
+    friend bool turnTrafficTest();
+    friend bool rushTest();
+    friend bool waveTest();
+    friend bool gridlockTest();
 #endif
 };
 
 #if TJ_TEST
 bool trafficSelfTest();
+bool turnTrafficTest();
+bool rushTest();
+bool waveTest();
+bool gridlockTest();
 #endif

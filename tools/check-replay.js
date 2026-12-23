@@ -1,0 +1,51 @@
+// Usage: node tools/check-replay.js < serial.txt
+// A capture can start halfway through one run and end halfway through another.
+'use strict';
+const fs = require('node:fs');
+const build = 'midtown-4';
+const checks = new Set([
+  'assembly', 'turn-kernel', 'routes', 'traffic', 'turn-clearance', 'rush', 'green-wave',
+  'gridlock', 'mapping', 'outside', 'hold-and-retap', 'clearance', 'opposing-green',
+  'all-nine', 'paused', 'sound-level', 'resume', 'visible-turns', 'invariants',
+  'restart', 'peak-start', 'peak-run',
+]);
+
+function verify(text) {
+  let active, complete = 0;
+  for (const line of text.split(/\r?\n/)) {
+    const fields = Object.fromEntries([...line.matchAll(/(\w+)=([\w-]+)/g)].map(m => [m[1], m[2]]));
+    if (/Guru Meditation|panic'ed|abort\(\)|^ERROR |^CASE .* FAIL\b/.test(line)) {
+      throw new Error(line);
+    }
+    if (line.startsWith('BEGIN ')) {
+      if (active) throw new Error('Run interrupted before END');
+      if (fields.build !== build || fields.suite !== '3' || !fields.run || fields.seed !== '4827543')
+        throw new Error('Unexpected replay header: ' + line);
+      active = { id: fields.run, missing: new Set(checks) };
+    } else if (active && line.startsWith('CASE ')) {
+      const name = line.split(/\s+/)[2];
+      if (fields.run !== active.id || !line.includes(' PASS ') || !active.missing.delete(name))
+        throw new Error('Unexpected or duplicate result: ' + line);
+    } else if (active && line.startsWith('END ')) {
+      if (fields.run !== active.id || fields.build !== build || active.missing.size ||
+          fields.failed !== '0' || ['expected', 'cases', 'passed'].some(k => +fields[k] !== checks.size)) {
+        throw new Error('Invalid result for run ' + active.id + ', missing ' + [...active.missing]);
+      }
+      ++complete;
+      active = null;
+    }
+  }
+  if (!complete) throw new Error('No complete ' + build + ' run. Capture at least 35 seconds.');
+  return complete;
+}
+
+if (require.main === module) {
+  try {
+    const runs = verify(fs.readFileSync(process.argv[2] || 0, 'utf8'));
+    console.log(`${build} passed ${checks.size} checks in each of ${runs} complete runs.`);
+  } catch (err) {
+    console.error(err.message);
+    process.exitCode = 1;
+  }
+}
+module.exports = { verify };

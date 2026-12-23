@@ -8,6 +8,7 @@ struct Screen {
     uint8_t volume;
     uint32_t stamp, taps, stepUs;
     bool healthy;
+    int best;
 };
 struct Point { int16_t x, y; };
 

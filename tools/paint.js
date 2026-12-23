@@ -364,6 +364,26 @@ function car(x, y, d, t, bus = false) {
   end();
 }
 
+// Local +X points toward the hood. With screen Y increasing downward,
+// the driver's left is -Y before rotating both atlases by the same angle.
+function indicator(x, y, heading, side) {
+  g(x, y, heading);
+  for (const lampX of [6.6, -6.65]) {
+    cir(lampX, side * 2.85, 1.48, 'ffab00');
+    cir(lampX, side * 2.85, 0.88, 'fff9a2');
+  }
+  end();
+}
+
+function brakeLights(x, y, heading) {
+  g(x, y, heading);
+  for (const side of [-1, 1]) {
+    cir(-6.8, side * 2.45, 1.48, 'ff0718');
+    cir(-6.8, side * 2.45, 0.68, 'ff9385');
+  }
+  end();
+}
+
 const mint = '00ff87',
   coral = 'ff372b';
 function signal(x, y, v) {
@@ -489,10 +509,22 @@ function button(x, y, w, h, t, primary = false) {
 (async () => {
   svg = background;
   await bake('city', 480, 272);
-  start(6 * 20, 4 * 20);
-  for (let i = 0; i < 4; i++)
-    for (let j = 0; j < 6; j++) car(j * 20 + 10, i * 20 + 10, i * 90, ['w', 'b', 'y', 'r', 'm', 'v'][j]);
-  await bake('cars', 120, 80, 0x273549);
+  const headings = 32;
+  const paints = ['w', 'b', 'y', 'r', 'm', 'v'];
+  start(20 * paints.length, 20 * headings);
+  for (let i = 0; i < headings; i++)
+    paints.forEach((paint, j) => car(j * 20 + 10, i * 20 + 10, (360 * i) / headings, paint));
+  await bake('cars', 20 * paints.length, 20 * headings, 0x273549);
+  start(40, 20 * headings);
+  for (let i = 0; i < headings; i++) {
+    indicator(10, i * 20 + 10, (360 * i) / headings, -1);
+    indicator(30, i * 20 + 10, (360 * i) / headings, 1);
+  }
+  await bake('indicators', 40, 20 * headings, 0xd37e00);
+  start(20, 20 * headings);
+  for (let i = 0; i < headings; i++)
+    brakeLights(10, i * 20 + 10, (360 * i) / headings);
+  await bake('brakes', 20, 20 * headings, 0xac0018);
   start(5 * 30, 30);
   for (let i = 0; i < 5; i++) signal(i * 30 + 15, 15, i);
   await bake('signals', 150, 30, 0x273549);
@@ -517,6 +549,14 @@ function button(x, y, w, h, t, primary = false) {
   label(15, 21, 'Gridlock in', 14);
   label(132, 21, 'seconds', 14);
   await bake('warning', 200, 32);
+  start(200, 32);
+  box(0, 0, 200, 32, 16, 'b0390e');
+  label(12, 21, 'Overload in', 14);
+  label(132, 21, 'seconds', 14);
+  await bake('overload', 200, 32);
+  start(26, 20);
+  box(1, 1, 24, 18, 8, '12233b', 1, 'ffc457', 1.8);
+  await bake('backlog', 26, 20);
   start(302, 202);
   box(1, 1, 300, 200, 20, '@hud', 1, '8fb9c5', 1);
   centered(151, 36, 'Midtown paused', 22);
@@ -524,14 +564,18 @@ function button(x, y, w, h, t, primary = false) {
   label(22, 99, 'Sound', 14);
   for (let i = 0; i < 4; i++) box(92 + i * 48, 76, 42, 30, 14, '355169');
   for (let i = 0; i < 4; i++) centered(113 + i * 48, 96, ['Off', '1', '2', '3'][i], 13);
+  // Best score digits are centered at x=178, rows 111..128.
+  centered(107, 125, 'Best', 13, 'c7e1ef');
   button(18, 134, 115, 44, 'Restart');
   button(141, 134, 143, 44, 'Resume', true);
   await bake('pausePanel', 302, 202);
   start(302, 202);
   box(1, 1, 300, 200, 20, '@hud', 1, '8fb9c5', 1);
   centered(151, 39, 'Gridlock', 24, 'ffab78');
-  centered(78, 77, 'Trips', 14, 'c7e1ef');
-  centered(222, 77, 'Score', 14, 'c7e1ef');
+  // Reserve rows 88..105 under each heading for the score digits.
+  centered(55, 77, 'Trips', 14, 'c7e1ef');
+  centered(151, 77, 'Score', 14, 'c7e1ef');
+  centered(247, 77, 'Best', 14, 'c7e1ef');
   button(51, 134, 200, 44, 'Try again', true);
   await bake('endPanel', 302, 202);
   fs.mkdirSync('src/graphics', { recursive: true });

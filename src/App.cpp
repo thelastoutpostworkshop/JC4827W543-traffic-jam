@@ -1,4 +1,5 @@
 #include "App.h"
+#include "asm/Turn.h"
 #include "engine/Controls.h"
 #include "graphics/Renderer.h"
 #include "hardware/Board.h"
@@ -53,7 +54,7 @@ void handle(Point p) {
 }
 
 #if TJ_TEST
-// The capture connection is read-only. Repeat a whole suite every eight
+// The capture connection is read-only. Repeat a whole suite every ten
 // seconds so attaching mid-run never requires a command or a board reset.
 uint32_t run = 0, savedTick = 0;
 int cases = 0, failed = 0;
@@ -71,11 +72,18 @@ void replay(int i) {
     if(i==0) {
         ++run;
         cases=failed=0;
-        Serial.printf("BEGIN build=midtown-2 suite=1 run=%u seed=%u\n",run,Seed);
+        Serial.printf("BEGIN build=midtown-4 suite=3 run=%u seed=%u\n",run,Seed);
         restart();
         state.volume=0;
+        state.healthy=true;
         check("assembly",tj_selftest());
+        check("turn-kernel",turnSelfTest());
+        check("routes",routesSelfTest());
         check("traffic",trafficSelfTest());
+        check("turn-clearance",turnTrafficTest());
+        check("rush",rushTest());
+        check("green-wave",waveTest());
+        check("gridlock",gridlockTest());
         check("mapping",junction({53,42})==0 && junction({52,42})==-1 &&
               junction({101,66})==-1 && junction({455,110})==-1);
     }
@@ -94,10 +102,22 @@ void replay(int i) {
     if(i==90) {check("paused",state.mode==Mode::Paused && state.frame.tick==savedTick);click(256,128);}
     if(i==93) {check("sound-level",state.volume==1);click(201,128);click(290,185);}
     if(i==100) check("resume",state.mode==Mode::Running && state.frame.tick>savedTick && !state.volume);
-    if(i==139) {check("invariants",state.healthy && game.valid());click(456,20);click(159,188);}
+    if(i==139) {
+        check("visible-turns",state.frame.leftTurns+state.frame.rightTurns>0);
+        check("invariants",state.healthy && game.valid());
+        click(456,20);
+        click(159,188);
+    }
     if(i==142) {
         check("restart",state.frame.tick==0 && !state.taps && state.mode==Mode::Ready);
-        Serial.printf("END build=midtown-2 run=%u expected=13 cases=%d passed=%d failed=%d\n",
+        game.peakFixture();
+        game.snapshot(state.frame);
+        state.mode=Mode::Running;
+        check("peak-start",state.frame.count==102 && game.valid());
+    }
+    if(i==195) {
+        check("peak-run",state.frame.tick==53 && state.healthy && game.valid());
+        Serial.printf("END build=midtown-4 run=%u expected=22 cases=%d passed=%d failed=%d\n",
                       run,cases,cases-failed,failed);
     }
 }
@@ -108,7 +128,8 @@ void simulate(void*) {
     uint32_t phase=0;
     for (;;) {
 #if TJ_TEST
-        replay(phase++%160);
+        replay(phase++%200);
+        if (phase%200==1) wake=xTaskGetTickCount(); // exclude fast-forward self-tests
 #else
         Point p;
         while(xQueueReceive(commands,&p,0)==pdTRUE) handle(p);
@@ -116,7 +137,10 @@ void simulate(void*) {
         const uint32_t start=micros();
         if(state.mode==Mode::Running) game.step();
         game.snapshot(state.frame);
-        if(state.frame.over) state.mode=Mode::Finished;
+        if(state.frame.over) {
+            state.mode=Mode::Finished;
+            if(state.frame.score>state.best) state.best=state.frame.score;
+        }
         state.stepUs=micros()-start;
 #if TJ_TEST
         state.healthy &= game.valid();
@@ -171,7 +195,12 @@ void updateView() {
         Board::cue(1);
 #endif
     }
-    if(old!=Mode::Finished && view.mode==Mode::Finished) Board::cue(3);
+    if(old!=Mode::Finished && view.mode==Mode::Finished) {
+        Board::cue(3);
+#if !TJ_TEST
+        if(view.best>settings.getInt("best",0)) settings.putInt("best",view.best);
+#endif
+    }
     else if(!countdown && view.frame.countdown>0) Board::cue(2);
     else if(view.taps>taps) Board::cue(1);
 }
@@ -183,7 +212,7 @@ void startTrafficJam() {
     // Drop diagnostics under backpressure instead of stalling either core.
     Serial.setTxTimeoutMs(0);
     delay(250);
-    Serial.printf("Traffic Jam | Midtown 2 | test=%d\n",TJ_TEST);
+    Serial.printf("Traffic Jam | Midtown 4 | test=%d\n",TJ_TEST);
     if (!Board::begin() || !Renderer::begin()) return;
     snapshots=xQueueCreate(1,sizeof(Screen));
     commands=xQueueCreate(16,sizeof(Point));
@@ -191,7 +220,10 @@ void startTrafficJam() {
 #if TJ_TEST
     savedLevel=0;
 #else
-    if(settings.begin("traffic-jam",false)) savedLevel=settings.getUChar("volume",1);
+    if(settings.begin("traffic-jam",false)) {
+        savedLevel=settings.getUChar("volume",1);
+        state.best=settings.getInt("best",0);
+    }
     if(savedLevel>3) savedLevel=1;
 #endif
     Board::volume(savedLevel);
@@ -223,11 +255,11 @@ void updateTrafficJam() {
     ++frames;
     const uint32_t now=millis();
     if(now-report>=1000) {
-        char reportLine[224];
-        int len=snprintf(reportLine,sizeof(reportLine),"MIDTOWN test=%d tick=%u cars=%d waiting=%u flow=%d trips=%u taps=%u "
+        char reportLine[288];
+        int len=snprintf(reportLine,sizeof(reportLine),"MIDTOWN test=%d tick=%u cars=%d waiting=%u flow=%d trips=%u taps=%u left=%u right=%u "
                       "fps=%.1f sim_us=%u draw_us=%u lcd_us=%u heap=%u psram=%u\n",
             TJ_TEST,view.frame.tick,view.frame.count,view.frame.waiting,view.frame.flow,
-            view.frame.trips,view.taps,frames*1000.f/(now-report),view.stepUs,
+            view.frame.trips,view.taps,view.frame.leftTurns,view.frame.rightTurns,frames*1000.f/(now-report),view.stepUs,
             draw/frames,send/frames,ESP.getFreeHeap(),ESP.getPsramSize());
         if (len>0 && len<int(sizeof(reportLine)) && Serial.availableForWrite()>=len)
             Serial.write(reinterpret_cast<const uint8_t*>(reportLine),len);

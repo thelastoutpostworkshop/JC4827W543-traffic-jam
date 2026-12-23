@@ -7,7 +7,11 @@ namespace {
 #include "Art.h"
 constexpr int Width = 480, Height = 272;
 uint16_t *image = nullptr, *map = nullptr;
-struct Marker { int16_t x, y; uint16_t id; };
+struct Marker {
+    int16_t x, y;
+    uint16_t id;
+    uint8_t heading, lamps;
+};
 Marker previous[128];
 int oldCount = 0;
 bool restoreAll = true;
@@ -60,11 +64,11 @@ void interpolate(const Frame& f, uint32_t stamp) {
     if (stamp == tickStamp) return;
     for (int i=0; i<f.count; ++i) {
         const auto &car = f.cars[i];
-        from[i] = {car.x,car.y};
+        from[i] = {car.x,car.y,car.id,car.heading,0};
         if (last.tick+1 != f.tick) continue;
         for (int j=0; j<last.count; ++j) {
             const auto &other=last.cars[j];
-            if (other.id == car.id) { from[i] = {other.x,other.y}; break; }
+            if (other.id == car.id) { from[i] = {other.x,other.y,other.id,other.heading,0}; break; }
         }
     }
     last = f;
@@ -80,6 +84,9 @@ void restore(int x, int y) {
 
 bool begin() {
     static_assert(sizeof(city)==Width*Height*sizeof(uint16_t));
+    static_assert(sizeof(cars)==120*640*sizeof(uint16_t));
+    static_assert(sizeof(indicators)==40*640*sizeof(uint16_t));
+    static_assert(sizeof(brakes)==20*640*sizeof(uint16_t));
     image = static_cast<uint16_t*>(heap_caps_malloc(sizeof(city),MALLOC_CAP_SPIRAM));
     map = static_cast<uint16_t*>(heap_caps_malloc(sizeof(city),MALLOC_CAP_SPIRAM));
     if (!map || !image) return false;
@@ -92,13 +99,16 @@ const DirtyMap& damage() { return changed; }
 const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     const Frame &f = s.frame;
     static int lastMode=-1, lastHighlight=-1, lastLevel=-1, lastCountdown=0;
-    static uint8_t lamps[9]{};
+    static uint8_t lamps[9]{}, oldQueues[12]{};
+    static bool oldOverload=false;
     static int oldFlow=-1;
     static uint32_t oldTrips=0, oldSeconds=0;
     changed = {};
     changed.full = lastMode != int(s.mode);
     if (lastLevel!=s.volume && s.mode==Mode::Paused) mark(175,138,200,12);
-    if (lastCountdown!=f.countdown) mark(140,170,200,32);
+    if (lastCountdown!=f.countdown || (f.countdown && f.overloaded!=oldOverload))
+        mark(140,170,200,32);
+    oldOverload=f.overloaded;
     if (oldTrips!=f.trips || oldFlow!=f.flow || oldSeconds!=f.tick/20)
         mark(180,10,220,20);
     oldTrips=f.trips;
@@ -111,6 +121,16 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     else {
         for (int i=0; i<oldCount; ++i) restore(previous[i].x,previous[i].y);
         tj_copy(image,map,38*Width);
+    }
+    // Badges sit beside entrances, off the roadway. Clear their previous
+    // footprints before composing cars in case a queue has drained.
+    constexpr int bx[12] = {14,14,14,52,193,334,465,465,465,102,243,384};
+    constexpr int by[12] = {88,172,256,46,46,46,44,128,212,260,260,260};
+    for (int i=0; i<12; ++i) {
+        const int x=bx[i]-13, y=by[i]-10;
+        if (oldQueues[i]) blit(x,y,26,20,map+y*Width+x,Width,false);
+        if (oldQueues[i]!=f.hidden[i]) mark(x,y,26,20);
+        oldQueues[i]=f.hidden[i];
     }
     restoreAll = s.mode!=Mode::Running || f.countdown>0 || highlight>=0;
     for (int j=0; j<9; ++j) {
@@ -135,14 +155,25 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         const auto &car=f.cars[i];
         int x = (from[i].x*(50000-t) + car.x*t + 25000) / 50000;
         int y = (from[i].y*(50000-t) + car.y*t + 25000) / 50000;
+        // Use the nearest sampled orientation halfway between physics ticks.
+        const uint8_t heading = t<25000 ? from[i].heading : car.heading;
+        const bool blink = f.tick && ((f.tick/7+car.id)%2==0);
+        const uint8_t lamps = (car.braking ? 4 : 0) |
+                              (blink && car.indicator ? (car.indicator<0 ? 1 : 2) : 0);
         Marker &old=previous[i];
-        if (i>=oldCount || x!=old.x || y!=old.y || car.id!=old.id) {
+        if (i>=oldCount || x!=old.x || y!=old.y || car.id!=old.id ||
+            heading!=old.heading || lamps!=old.lamps) {
             if (i<oldCount) mark(old.x-10,old.y-10,20,20);
             mark(x-10,y-10,20,20);
         }
-        old = {int16_t(x),int16_t(y),car.id};
+        old = {int16_t(x),int16_t(y),car.id,heading,lamps};
         if (x<=-10 || x>=Width+10 || y<=28 || y>=Height+10) continue;
-        blit(x-10,y-10,20,20,cars+car.dir*120*20+car.color*20,120,true,38);
+        blit(x-10,y-10,20,20,cars+heading*120*20+car.color*20,120,true,38);
+        if (lamps&4) blit(x-10,y-10,20,20,brakes+heading*20*20,20,true,38);
+        if (lamps&3) {
+            const auto* lights = indicators+heading*40*20+((lamps&2) ? 20 : 0);
+            blit(x-10,y-10,20,20,lights,40,true,38);
+        }
     }
     oldCount=f.count;
     char tmp[16];
@@ -152,17 +183,26 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     if (f.flow<0) strcpy(tmp,"-");
     else snprintf(tmp,sizeof(tmp),"%d%%",f.flow);
     text(375-int(strlen(tmp))*9/2,11,tmp,true);
+    if (s.mode==Mode::Running) {
+        for (int i=0; i<12; ++i) {
+            if (!f.hidden[i]) continue;
+            blit(bx[i]-13,by[i]-10,26,20,backlog,26);
+            number(bx[i],by[i]-9,f.hidden[i]);
+        }
+    }
     if (s.mode==Mode::Ready) {
         blit(127,169,226,32,hint,226);
     } else if (s.mode==Mode::Paused) {
         blit(89,35,302,202,pausePanel,302);
+        number(267,146,s.best,true);
         for(int i=0;i<24;++i)image[145*Width+190+48*s.volume+i]=0x6fb9;
     } else if (s.mode==Mode::Finished) {
         blit(89,35,302,202,endPanel,302);
-        number(167,123,int(f.trips),true);
-        number(311,123,f.score,true);
+        number(144,123,int(f.trips),true);
+        number(240,123,f.score,true);
+        number(336,123,s.best,true);
     } else if (f.countdown>0) {
-        blit(140,170,200,32,warning,200);
+        blit(140,170,200,32,f.overloaded ? overload : warning,200);
         number(251,177,f.countdown);
     }
     return image;

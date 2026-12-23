@@ -1,26 +1,51 @@
 #include "Game.h"
+#include "../asm/Turn.h"
 #include <string.h>
 
 namespace {
-constexpr int Q = 32;  // Distance unit = 1/32 pixel. Speeds use this unit per tick.
-constexpr int Hz = 20, Gap = 19 * Q, Stop = 29 * Q, Clear = 26 * Q;
-constexpr int Amber = 12, AllRed = 6, Grace = 5 * Hz, Warning = 15 * Hz;
+constexpr int Q = 32;  // Lane distances in 1/32 px, speeds in those units per tick.
+constexpr int Hz = 20, Gap = 19*Q, Stop = 29*Q, Clear = 26*Q;
+constexpr int Amber = 12, AllRed = 6, Grace = 5*Hz, Warning = 15*Hz;
 constexpr int X[] = {77, 218, 359}, Y[] = {66, 150, 234};
 constexpr uint8_t Initial[] = {1, 0, 0, 0, 0, 1, 0, 1, 0};
-// Four quadrants, in row-major order. Opposite lanes have disjoint masks.
-constexpr uint32_t Mask[] = {12, 5, 3, 10};
-constexpr int Far = 1024 * Q;
+constexpr int DX[] = {1, 0, -1, 0}, DY[] = {0, 1, 0, -1};
+constexpr int Far = 1024*Q;
 int smaller(int a, int b) { return a < b ? a : b; }
 int lengthOf(int lane) { return (lane / 3) & 1 ? 272 : 480; }
 int junction(int lane, int next) {
-    int row = lane % 3, index = lane >= 6 ? 2 - next : next;
-    return (lane / 3) & 1 ? index * 3 + row : row * 3 + index;
+    const int road = lane % 3, index = lane >= 6 ? 2-next : next;
+    return (lane/3)&1 ? index*3+road : road*3+index;
+}
+int indexAt(int lane, int j) {
+    const int index = (lane/3)&1 ? j/3 : j%3;
+    return lane >= 6 ? 2-index : index;
 }
 int center(int lane, int next) {
-    const int* axis = (lane / 3) & 1 ? Y : X;
-    return (lane >= 6 ? lengthOf(lane) - 1 - axis[2 - next] : axis[next]) * Q;
+    const int* axis = (lane/3)&1 ? Y : X;
+    return (lane >= 6 ? lengthOf(lane)-1-axis[2-next] : axis[next])*Q;
 }
-}  // namespace
+
+// A left turn crosses opposing traffic. Right turns only need one corner.
+// Opposing straight movements use disjoint pairs of quadrants.
+uint32_t pathMask(int dir, int bend) {
+    constexpr uint32_t Straight[] = {12, 5, 3, 10};
+    constexpr uint32_t Right[] = {4, 1, 2, 8};
+    return bend < 0 ? 15 : bend > 0 ? Right[dir] : Straight[dir];
+}
+
+// The circle begins and ends 16 px from the junction center. Offsetting
+// each lane by 6 px makes the inside radius 10 and the outside radius 22.
+constexpr int Tangent = 16*Q, Offset = 6*Q;
+constexpr int arcLength(int bend) { return bend>0 ? 503 : 1106; } // pi*r/2, in Q units
+
+// During a turn, pos keeps measuring distance along the original path.
+// Convert to distance along the receiving road once past the second tangent.
+int exitDistance(int local, int bend) {
+    return bend ? local + 2*Tangent - arcLength(bend) : local;
+}
+
+int roundPixel(int p) { return (p + (p >= 0 ? Q/2 : -Q/2))/Q; }
+} // namespace
 
 uint32_t Game::randomWord() {
     rng_ ^= rng_ << 13;
@@ -29,16 +54,27 @@ uint32_t Game::randomWord() {
     return rng_;
 }
 
-void Game::spawn(int lane, int distance, int next) {
-    // Color and speed follow arrival order within the lane, even on a retry
-    // where a different player action admits this vehicle at a later tick.
+// Each entrance has a reproducible stream. The same pure function advances
+// its demand clock and the scheduled timestamp of its oldest pending car.
+uint32_t Game::nextArrival(int lane, uint32_t scheduled) const {
+    uint32_t n = seed_ ^ (lane*0x9e3779b9u) ^ (scheduled*0x85ebca6bu);
+    n ^= n >> 16;
+    n *= 0x7feb352du;
+    n ^= n >> 15;
+    const int interval = 8*Hz - smaller(6*Hz,scheduled/30);
+    const int rush = scheduled>=1200 && scheduled<3600 && lane<3 ? 15 : 0;
+    return scheduled + interval - rush + n%(4*Hz+1);
+}
+
+void Game::spawn(int lane, int distance, int next, uint32_t scheduled) {
     const uint32_t serial = lanes_[lane].serial++;
-    uint32_t id = seed_ + lane * 7919u + serial * 104729u;
+    uint32_t id = seed_ + lane*7919u + serial*104729u;
     id ^= id >> 16;
     id *= 0x7feb352du;
-    const uint8_t cruise = 41 + (id >> 8) % 17;
-    cars_[count_] = {uint8_t(lane), uint8_t(next), uint8_t(id % 6), cruise, false,
-                     uint16_t((serial << 4) | uint32_t(lane))};
+    const uint8_t cruise = 41 + (id>>8)%17;
+    cars_[count_] = {uint8_t(lane), uint8_t(next), uint8_t(id%6), cruise, false,
+                     uint16_t((serial<<4) | uint32_t(lane)),
+                     planRoute(lane,next,id,scheduled), 0, false};
     motion_[count_++] = {distance, cruise, Far, cruise};
 }
 
@@ -82,71 +118,111 @@ void Game::step() {
     if (over_) return;
     ++tick_;
     updateSignals();
-    int tail[12];
-    for (int& p : tail) p = Far;
     bool progressed = false;
 
-    // Use last tick's positions consistently. Nobody can follow their leader
-    // into a junction unless there is room beyond it for the entire vehicle.
-    for (int i = 0; i < count_; ++i) {
-        Car& car = cars_[i];
-        Motion& m = motion_[i];
-        const int lane = car.lane, dir = lane / 3;
-        m.limit = tail[lane] - Gap;
-        tail[lane] = m.pos;
-        if (car.next < 3 && !car.crossing) {
-            const int at = center(lane, car.next);
-            const int stop = at - Stop;
-            Signal& s = signals_[junction(lane, car.next)];
-            const bool open = s.phase == (dir & 1);
-            const int space = m.limit - at - Clear;
-            if (m.pos + car.cruise >= stop) {
-                car.crossing = tj_reserve(&s.used, Mask[dir], space, open) != 0;
-                if (car.crossing) progressed = true;
-            }
-            if (!car.crossing && (!open || space <= 0 || (s.used & Mask[dir])))
-                m.limit = smaller(m.limit, stop);
-        }
-        m.cruise = smaller(car.cruise, 8 + (m.limit - m.pos) / 4);
+    // Merging cars can be older or younger than cars already on that block.
+    // Each list runs from the back of one block toward its next stop line.
+    int rear[12][4], leader[128];
+    for (auto& road : rear) for (int& index : road) index = -1;
+    for (int i=0; i<count_; ++i) {
+        const Car& c = cars_[i];
+        int* slot = &rear[c.lane][c.next];
+        while (*slot >= 0 && motion_[*slot].pos < motion_[i].pos)
+            slot = &leader[*slot];
+        leader[i] = *slot;
+        *slot = i;
     }
-    tj_step(motion_, count_);
 
-    // Compact in order. A new arrival always joins the back of its lane.
-    int kept = 0;
-    for (int& p : tail) p = Far;
-    waiting_ = 0;
-    for (int i = 0; i < count_; ++i) {
-        Car& car = cars_[i];
-        const Motion& m = motion_[i];
-        const int lane = car.lane;
-        if (car.crossing && m.pos >= center(lane, car.next) + Clear) {
-            signals_[junction(lane, car.next)].used &= ~Mask[lane / 3];
-            ++car.next;
-            car.crossing = false;
+    // Competing entries use one snapshot of all lanes. Oldest vehicles get
+    // first refusal. An occupied path stays reserved through amber and all-red.
+    for (int i=0; i<count_; ++i) {
+        Car& c = cars_[i];
+        Motion& m = motion_[i];
+        m.limit = leader[i]<0 ? Far : motion_[leader[i]].pos-Gap;
+        int desired = c.cruise;
+        if (c.next<3) {
+            const int j = junction(c.lane,c.next);
+            const int at = center(c.lane,c.next);
+            const int stop = at-Stop;
+            const int bend = c.bend();
+            Signal& s = signals_[j];
+            if (!c.crossing) {
+                const int out = c.outgoing(), k = indexAt(out,j);
+                const int back = rear[out][k+1];
+                const int last = back<0 ? Far : motion_[back].pos;
+                // Leave room for a full car and up to two pixels of tick overshoot.
+                const int space = last - center(out,k) - Clear - Gap - 2*Q;
+                const int dir = c.lane/3;
+                const bool green = s.phase==(dir&1);
+                const uint32_t mask = pathMask(dir,bend);
+                if (leader[i]<0 && m.pos+c.cruise>=stop) {
+                    c.crossing = tj_reserve(&s.used,mask,space,green)!=0;
+                    if (c.crossing) progressed = true;
+                }
+                if (!c.crossing && (!green || space<=0 || (s.used&mask) || leader[i]>=0))
+                    m.limit = smaller(m.limit,stop);
+            }
+            if (bend) {
+                const int toBend = at-Tangent-m.pos;
+                if (toBend > -arcLength(bend)) {
+                    const int curveSpeed = bend>0 ? 26 : 34;
+                    desired = smaller(desired,curveSpeed+(toBend>0 ? toBend/16 : 0));
+                }
+            }
         }
-        if (m.pos >= (lengthOf(lane) + 9) * Q) {
-            ++trips_;
+        m.cruise = smaller(desired,8+(m.limit-m.pos)/4);
+        c.braking = m.cruise<m.speed || m.limit<=m.pos;
+    }
+    tj_step(motion_,count_);
+
+    int tail[12];
+    for (int& p : tail) p = Far;
+    int kept = 0;
+    waiting_ = 0;
+    for (int i=0; i<count_; ++i) {
+        Car& c = cars_[i];
+        Motion& m = motion_[i];
+        if (c.crossing) {
+            const int bend = c.bend();
+            const int local = m.pos-center(c.lane,c.next);
+            const int away = exitDistance(local,bend);
+            if (away>=Clear) {
+                const int j = junction(c.lane,c.next);
+                signals_[j].used &= ~pathMask(c.lane/3,bend);
+                const int out = c.outgoing(), k = indexAt(out,j);
+                if (bend>0) ++rightTurns_;
+                if (bend<0) ++leftTurns_;
+                c.lane = out;
+                c.next = k+1;
+                ++c.leg;
+                c.crossing = false;
+                m.pos = center(out,k)+away;
+            }
+        }
+        if (m.pos >= (lengthOf(c.lane)+9)*Q && !c.crossing) {
+            if (c.lane==c.route.destination && c.leg==c.route.length) ++trips_;
+            else wrongExit_ = true;
             progressed = true;
             continue;
         }
-        if (m.speed == 0) ++waiting_;
-        tail[lane] = m.pos;
-        cars_[kept] = car;
+        if (!m.speed) ++waiting_;
+        tail[c.lane] = smaller(tail[c.lane],m.pos);
+        cars_[kept] = c;
         motion_[kept++] = m;
     }
     count_ = kept;
 
-    // Intervals shrink from an average of 10 to 4 seconds over three minutes.
-    const int interval = 8 * Hz - smaller(6 * Hz, tick_ / 30);
     uint32_t pending = 0;
-    for (int lane = 0; lane < 12; ++lane) {
+    for (int lane=0; lane<12; ++lane) {
         Lane& road = lanes_[lane];
-        if (tick_ >= road.due) {
+        if (tick_>=road.due) {
+            if (!road.pending) road.oldest = road.due;
             ++road.pending;
-            road.due += interval + randomWord() % (4 * Hz + 1);
+            road.due = nextArrival(lane,road.due);
         }
-        if (road.pending && count_ < 128 && tail[lane] >= Gap - 9 * Q) {
-            spawn(lane, -9 * Q, 0);
+        if (road.pending && count_<128 && tail[lane]>=Gap-9*Q) {
+            spawn(lane,-9*Q,0,road.oldest);
+            road.oldest = nextArrival(lane,road.oldest);
             --road.pending;
         }
         pending += road.pending;
@@ -168,51 +244,102 @@ void Game::step() {
     over_ = blockedTicks_ >= Grace + Warning;
 }
 
+// Resolve the distance along a turn to screen coordinates. Forward and
+// lateral are measured in the incoming driver's local coordinate system.
+void Game::place(int i, CarView& view) const {
+    const Car& c = cars_[i];
+    const int d = c.lane/3, n = c.lane%3;
+    const int pos = motion_[i].pos;
+    int x = (d&1) ? X[n]*Q - DY[d]*Offset : d==0 ? pos : 479*Q-pos;
+    int y = (d&1) ? (d==1 ? pos : 271*Q-pos) : Y[n]*Q + DX[d]*Offset;
+    int heading = d*8;
+    int lamp = 0;
+    const int bend = c.bend();
+    if (bend) {
+        const int j = junction(c.lane,c.next);
+        const int local = pos-center(c.lane,c.next);
+        const int travel = local+Tangent;
+        const int arc = arcLength(bend);
+        if (local >= -72*Q && travel<arc) lamp = bend;
+        if (travel>=0) {
+            int forward, lateral;
+            if (travel<arc) {
+                TurnPoint point;
+                const uint32_t phase = (travel*1024+arc/2)/arc;
+                tj_turn(&point,turnArc,phase);
+                const int radius = Tangent-bend*Offset;
+                forward = -Tangent+(point.forward*radius+512)/1024;
+                lateral = Offset+bend*((point.lateral*radius+512)/1024);
+                heading += bend*int((phase+64)/128);
+            } else {
+                forward = -bend*Offset;
+                lateral = bend*exitDistance(local,bend);
+                heading += bend*8;
+            }
+            x = X[j%3]*Q + DX[d]*forward - DY[d]*lateral;
+            y = Y[j/3]*Q + DY[d]*forward + DX[d]*lateral;
+        }
+    }
+    view = {int16_t(roundPixel(x)),int16_t(roundPixel(y)),uint8_t((heading+32)%32),
+            c.color,c.id,int8_t(lamp),c.braking};
+}
+
 void Game::snapshot(Frame& out) const {
     out.tick = tick_;
     out.trips = trips_;
+    out.leftTurns = leftTurns_;
+    out.rightTurns = rightTurns_;
     out.waiting = waiting_;
-    out.flow = totalSum_ ? int((movingSum_ * 100 + totalSum_ / 2) / totalSum_) : 100;
-    const int points = int(100 * trips_) - int(delayTicks_ / Hz);
-    out.score = points > 0 ? points : 0;
+    out.flow = totalSum_ ? int((movingSum_*100+totalSum_/2)/totalSum_) : 100;
+    const int points = int(100*trips_) - int(delayTicks_/Hz);
+    out.score = points>0 ? points : 0;
     out.over = over_;
-    out.countdown = blockedTicks_ >= Grace ? (Grace + Warning - blockedTicks_ + Hz - 1) / Hz : 0;
-    for (int i = 0; i < 9; ++i) out.signals[i] = signals_[i].phase;
+    out.countdown = blockedTicks_>=Grace ? (Grace+Warning-blockedTicks_+Hz-1)/Hz : 0;
+    for (int i=0; i<9; ++i) out.signals[i] = signals_[i].phase;
     out.count = count_;
-    for (int i = 0; i < count_; ++i) {
-        const Car& c = cars_[i];
-        const int d = c.lane / 3, n = c.lane % 3;
-        const int p = motion_[i].pos / Q;
-        const int at = d >= 2 ? lengthOf(c.lane) - 1 - p : p;
-        const int x = (d & 1) ? X[n] + (d == 1 ? -6 : 6) : at;
-        const int y = (d & 1) ? at : Y[n] + (d == 0 ? 6 : -6);
-        out.cars[i] = {int16_t(x), int16_t(y), uint8_t(d), c.color, c.id};
+    out.overloaded = waiting_ >= 64;
+    for (int lane=0; lane<12; ++lane)
+        out.hidden[lane] = lanes_[lane].pending>99 ? 99 : lanes_[lane].pending;
+    for (int i=0; i<count_; ++i) {
+        place(i,out.cars[i]);
+        const int lane = cars_[i].lane;
+        const int edge = lane/3==1 ? 38*Q : 0;
+        if (!cars_[i].next && !motion_[i].speed && motion_[i].pos<=edge && out.hidden[lane]<99)
+            ++out.hidden[lane];
     }
 }
 
 bool Game::valid() const {
-    if (count_ < 0 || count_ > 128 || movingSum_ > totalSum_) return false;
+    if (wrongExit_ || count_<0 || count_>128 || movingSum_>totalSum_) return false;
     uint32_t used[9] = {};
-    int tail[12];
-    for (int& p : tail) p = Far;
-    for (int i = 0; i < count_; ++i) {
+    for (int i=0; i<count_; ++i) {
         const Car& c = cars_[i];
         const int lane = c.lane, pos = motion_[i].pos;
-        if (lane >= 12 || c.next > 3 || tail[lane] - pos < Gap) return false;
-        tail[lane] = pos;
-        if (!c.crossing) {
-            if (c.next < 3 && pos > center(lane, c.next) - Stop) return false;
+        if (lane>=12 || c.next>3 || c.leg>c.route.length || c.route.length>5 ||
+            (c.next==3)!=(c.leg==c.route.length)) return false;
+        for (int k=0; k<i; ++k) {
+            if (lane!=cars_[k].lane || c.next!=cars_[k].next) continue;
+            int dx = pos-motion_[k].pos;
+            if (dx>-Gap && dx<Gap) return false;
+        }
+        if (c.next==3) {
+            if (c.crossing || lane!=c.route.destination) return false;
             continue;
         }
-        if (c.next == 3) return false;
-        const int j = junction(lane, c.next);
-        const uint32_t mask = Mask[lane / 3];
-        if ((used[j] & mask) || (signals_[j].phase < 2 && signals_[j].phase != ((lane / 3) & 1)))
+        const int j = junction(lane,c.next);
+        if (c.outgoing()>=12 || c.bend()==2 ||
+            junction(c.outgoing(),indexAt(c.outgoing(),j))!=j) return false;
+        if (!c.crossing) {
+            if (pos>center(lane,c.next)-Stop) return false;
+            continue;
+        }
+        const uint32_t mask = pathMask(lane/3,c.bend());
+        if ((used[j]&mask) || (signals_[j].phase<2 && signals_[j].phase!=((lane/3)&1)))
             return false;
         used[j] |= mask;
     }
-    for (int i = 0; i < 9; ++i)
-        if (signals_[i].phase > 4 || signals_[i].used != used[i]) return false;
+    for (int i=0; i<9; ++i)
+        if (signals_[i].phase>4 || signals_[i].used!=used[i]) return false;
     return true;
 }
 
@@ -237,6 +364,8 @@ bool trafficSelfTest() {
     game.count_ = 0;
     game.spawn(1, 110 * Q, 1);
     game.spawn(1, 48 * Q, 0);
+    game.cars_[0].route = {1,2,{1,1}};
+    game.cars_[1].route = {1,3,{1,1,1}};
     game.step();
     if (game.cars_[1].crossing || game.motion_[1].pos != 48 * Q) return false;
     for (int i = 0; i < 18; ++i) game.step();
@@ -256,6 +385,147 @@ bool trafficSelfTest() {
         }
         if (game.trips_ == 0 || (replay && hash != expected)) return false;
         expected = hash;
+    }
+    return true;
+}
+
+// Isolate the center junction. Check the lamp, all eight quarter circles,
+// slowing through the apex, and the final road, including motion after merge.
+bool turnTrafficTest() {
+    static Game test;
+    auto setup = [&]() {
+        test.reset(842);
+        test.count_ = 0;
+        for (auto& lane : test.lanes_) lane.due = 10000;
+    };
+    for (int dir=0; dir<4; ++dir) {
+        for (int bend=-1; bend<=1; bend+=2) {
+            setup();
+            int lane = dir*3+1;
+            int out = ((dir+bend+4)%4)*3+1;
+            test.signals_[4].phase = dir&1;
+            test.spawn(lane,center(lane,1)-Stop,1);
+            test.cars_[0].route = {uint8_t(out),2,{uint8_t(out),uint8_t(out)}};
+            test.signals_[junction(out,2)].phase = (out/3)&1;
+            CarView before;
+            test.place(0,before);
+            if (before.indicator != bend) return false;
+            bool curved = false;
+            for (int t=0; t<410 && test.count_; ++t) {
+                test.step();
+                if (!test.valid()) return false;
+                if (!test.count_) break;
+                CarView curr;
+                test.place(0,curr);
+                int vx = curr.x-before.x, vy = curr.y-before.y;
+                if (vx*vx+vy*vy>9) return false;
+                if ((curr.heading&7)!=0) {
+                    if (test.motion_[0].speed>34) return false;
+                    curved = true;
+                }
+                before = curr;
+            }
+            if (!curved || test.trips_!=1 || test.leftTurns_+test.rightTurns_!=1)
+                return false;
+        }
+    }
+
+    setup();
+    test.spawn(1,center(1,1)-Stop,1);
+    test.cars_[0].route = {10,2,{10,10}}; // East to north, across the westbound car.
+    test.spawn(7,center(7,1)-Stop,1);
+    test.cars_[1].route = {7,2,{7,7}};
+    test.step();
+    if (!test.cars_[0].crossing || test.cars_[1].crossing) return false;
+    test.tap(4);
+    for (int i=0; i<80; ++i) {
+        test.step();
+        if (!test.valid() || (test.cars_[0].crossing && test.signals_[4].phase==1))
+            return false;
+    }
+    if (test.leftTurns_!=1 || test.signals_[4].phase!=1) return false;
+
+    setup();
+    test.spawn(1,center(1,1)-Stop,1);
+    test.cars_[0].route = {4,2,{4,4}};
+    test.spawn(4,center(4,1)+35*Q,2); // Insufficient space on the receiving street.
+    test.cars_[1].route = {4,1,{4}};
+    test.step();
+    if (test.cars_[0].crossing || test.motion_[0].speed!=0) return false;
+    for (int i=0; i<85; ++i) {
+        test.step();
+        if (!test.valid()) return false;
+    }
+    return test.rightTurns_==1;
+}
+
+bool rushTest() {
+    static Game game;
+    game.reset(4827543);
+    for (int t=0; t<2400; ++t) {
+        if (t%13==0) game.tap((t/13)%9);
+        game.step();
+        if (!game.valid()) return false;
+        if (game.over_) break;
+    }
+    return game.tick_>=1200 && game.trips_>=10 && game.leftTurns_>=3 && game.rightTurns_>=3;
+}
+
+// A demanding, legal queue pattern. No driver begins inside a junction.
+// Six horizontal lanes have 13 cars each, six vertical lanes four each.
+void Game::peakFixture() {
+    reset(4827543);
+    count_ = 0;
+    for (int lane=0; lane<12; ++lane) {
+        lanes_[lane].due = 20000;
+        for (int k=0; k<3; ++k) {
+            const int n = (lane/3)&1 ? (k ? 2 : 0) : (k ? 5 : 3);
+            for (int i=0; i<n; ++i)
+                spawn(lane,center(lane,k)-Stop-Gap*i,k);
+        }
+    }
+}
+
+bool waveTest() {
+    static Game test;
+    test.reset(24);
+    test.count_ = 0;
+    for (auto& lane : test.lanes_) lane.due = 20000;
+    test.spawn(1,8*Q,0);
+    test.cars_[0].route = {1,3,{1,1,1}};
+    test.signals_[3].phase = 0;
+    test.signals_[4].phase = 1;
+    test.signals_[5].phase = 1;
+    for (int t=0; t<410 && test.count_; ++t) {
+        if (t==38) test.tap(4);
+        if (t==110) test.tap(5);
+        test.step();
+        if (!test.valid() || test.waiting_) return false;
+    }
+    return test.trips_==1 && test.delayTicks_==0;
+}
+
+bool gridlockTest() {
+    static Game test;
+    static Frame report;
+    uint32_t ending=0;
+    int score=0;
+    for (int pass=0; pass<2; ++pass) {
+        test.reset(4827543);
+        bool warned=false;
+        for (int t=0; t<6000 && !test.over_; ++t) {
+            test.step();
+            if (!test.valid()) return false;
+            if (test.blockedTicks_==Grace) warned=true;
+        }
+        test.snapshot(report);
+        uint32_t queued=0;
+        for (uint8_t n : report.hidden) queued+=n;
+        if (!report.over || !warned || !queued || queued>report.waiting || test.tap(0))
+            return false;
+        if (pass && (report.tick!=ending || report.score!=score)) return false;
+        ending=report.tick;
+        score=report.score;
     }
     return true;
 }

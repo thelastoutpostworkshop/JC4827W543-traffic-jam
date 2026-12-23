@@ -23,11 +23,11 @@ For example, two full blocks separate an avenue from the river. Opening the upst
 ### Rules and scoring
 
 - **Signals.** One tap requests a switch between north-south and east-west. Ignore held touches and repeated taps during a switch. Move from green to amber to all-red. Allow cars already crossing to clear before granting the opposing green.
-- **Vehicles.** Start with straight movements and right turns. Maintain lane order and a minimum gap. A car can enter an intersection only if its path is free and it can reserve room in the receiving lane.
+- **Vehicles.** Allow straight movements, right turns, and protected left turns. Maintain lane order and a minimum gap. A car can enter an intersection only if its path is free and it can reserve room in the receiving lane.
 - **Demand.** Increase arrivals in waves. Retain arrivals queued outside the map. Use a fixed seed for retries so players can compare strategies under the same conditions.
 - **Flow.** Over a rolling ten-second window, divide total time spent moving by total vehicle time, including time waiting to enter. Show a dash if the window contains no traffic.
 - **Score.** Reward trips completed and deduct points for cumulative waiting time, including unfinished trips. Show the worst wait on the results screen. Tune the weights so a balanced rotation beats a permanently green avenue under balanced demand.
-- **Gridlock.** Start a visible countdown when a heavily congested network stops moving. Cancel it when cars advance. Allow enough time for a complete signal change. If the countdown expires, show results and offer a one-tap retry.
+- **Gridlock.** Warn after five seconds with at least ten waiting vehicles and no new crossings or exits, or when at least 64 vehicles have been waiting for five seconds. Label the latter case Overload. Cancel the warning when the backlog falls below 64 and traffic clears again. Allow enough time for a complete signal change. If the countdown expires, show results and offer a one-tap retry.
 
 ### Speaker feedback
 
@@ -106,18 +106,22 @@ Check every assembly routine against a C++ reference with identical inputs and s
 
 Use [Arduino Maker Workshop MCP serial capture](docs/testing.md) to report case outcomes and the first mismatch. Time simulation, drawing, display transfer, and touch response separately. Record frame rate, active cars, memory, and audio underruns under load. Verify the core assignments and timing targets on hardware before treating them as achieved.
 
-## First build and remaining work
+## Midtown implementation
 
-The first Midtown implementation groups all four assembly entry points in [TrafficKernels.S](src/asm/TrafficKernels.S) and declares them in [Kernels.h](src/asm/Kernels.h). The simulation runs on core 0 and publishes a one-item snapshot queue. Core 1 handles touch, interpolation, and rendering. The sound task runs independently. The display driver sends full frames on screen changes and combines adjacent changed 16 × 16 tiles during play.
+Core 0 publishes traffic snapshots through a one-item queue. Core 1 collects input, interpolates cars, and sends changed 16 × 16 tiles to the display. The audio task runs independently. The [four original assembly routines](src/asm/TrafficKernels.S) now work alongside [quarter-circle interpolation](src/asm/Turn.S).
 
-The test profile compares assembly against C++ and exercises scripted touches through the game handler. [On-board results](docs/testing.md) cover 16–24 vehicles. Physical touch calibration, speaker quality, and a sustained 100-vehicle test remain open. The first map uses straight routes and a backlog limit in addition to stopped traffic for gridlock. Turning paths and external city data remain planned.
+The [route planner](src/engine/Routes.cpp) chooses one of 12 destination lanes before a vehicle enters. Its route can be straight, cross the grid with one turn, or reach a parallel road with two turns. Each pending car retains its original arrival time so holding a queue cannot change the rush-hour destination mix.
+
+A turn reserves its path and enough room to merge into the next block. Right turns reserve the near corner, straight vehicles reserve two quadrants, and left turns reserve the entire junction. A car already committed to a movement clears it before another direction receives green. The renderer uses 32 vehicle headings, flashing amber indicators, and rear brake lamps.
+
+The [hardware test suite](docs/testing.md) covers routing, spacing, signal changes, seeded retries, terminal scoring, the assembly kernels and a short 102-car queue test. Physical touch calibration and audio quality still need a hands-on check.
 
 ## Milestones
 
 - [ ] **1. Verify the board and visual design.** Build through Arduino Maker Workshop. Show the native Midtown concept, inspect colors and type, check all nine touch areas, play a soft cue, and capture a startup report.
 - [x] **2. Play one intersection.** Implement the vehicle and junction assembly routines. Replay simulated touches through the normal input path. Pass queue, signal, and assembly comparison tests.
-- [ ] **3. Connect nine intersections.** Add the Midtown road network, assembly sprite drawing, turn paths, and downstream queues. Demonstrate a coordinated green wave across three lights.
-- [ ] **4. Finish a round.** Add rising demand, flow, scoring, audio, pause, gridlock, results, and retry. Confirm identical results for the same seed and touches.
+- [x] **3. Connect nine intersections.** Add the Midtown road network, assembly sprite drawing, turn paths, and downstream queues. Demonstrate a coordinated green wave across three lights.
+- [x] **4. Finish a round.** Add rising demand, flow, scoring, audio, pause, gridlock, results, and retry. Confirm identical results for the same seed and touches.
 - [ ] **5. Test peak traffic.** Run the [on-board test plan](docs/testing.md) via Arduino Maker Workshop MCP. Review timing, memory, sound, and errors. Verify the play build with physical touch.
 - [ ] **6. Add another city.** Load a second layout from city data and give it a distinct traffic problem. Start with a Montreal-inspired bridge bottleneck and construction detour.
 

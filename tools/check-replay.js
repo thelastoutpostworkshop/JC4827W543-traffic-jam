@@ -2,8 +2,10 @@
 // A capture can start halfway through one run and end halfway through another.
 'use strict';
 const fs = require('node:fs');
-const build = 'cities-3';
+const build = 'response-2';
 const checks = new Set([
+  'siren-kernel', 'effects', 'incident-routes', 'response', 'midtown-calls', 'port-calls',
+  'dispatch-live', 'dispatch-pause', 'dispatch-resume', 'dispatch-reset',
   'stale-tap', 'mtl-selected', 'mtl-drive', 'mtl-retry', 'mtl-repeat', 'city-return', 'mtl-best', 'detour',
   'live-city', 'mtl-played', 'title', 'choose', 'medals', 'cycles', 'driver', 'balance', 'deterministic', 'memory', 'assembly', 'turn-kernel', 'routes', 'traffic', 'turn-clearance', 'rush', 'green-wave',
   'gridlock', 'mapping', 'outside', 'hold-and-retap', 'clearance', 'opposing-green',
@@ -20,7 +22,7 @@ function verify(text) {
     }
     if (line.startsWith('BEGIN ')) {
       if (active) throw new Error('Run interrupted before END');
-      if (fields.build !== build || fields.suite !== '8' || !fields.run || fields.seed !== '4827543')
+      if (fields.build !== build || fields.suite !== '9' || !fields.run || fields.seed !== '4827543')
         throw new Error('Unexpected replay header: ' + line);
       active = { id: fields.run, missing: new Set(checks) };
     } else if (active && line.startsWith('CASE ')) {
@@ -36,7 +38,7 @@ function verify(text) {
       active = null;
     }
   }
-  if (!complete) throw new Error('No complete ' + build + ' run. Capture at least 50 seconds.');
+  if (!complete) throw new Error('No complete ' + build + ' run. Capture 60 seconds.');
   return complete;
 }
 

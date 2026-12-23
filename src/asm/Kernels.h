@@ -28,6 +28,11 @@ uint32_t tj_reserve(uint32_t* used, uint32_t mask, int32_t available, uint32_t g
 void tj_copy(uint16_t* dst, const uint16_t* src, uint32_t n);
 void tj_sprite(uint16_t* dst, const uint16_t* src, uint32_t count);  // Zero is transparent.
 
+// Add a mono wavetable voice to identical left/right PCM slots. Phase
+// wraps once per revolution, gain[0] and per-sample gain[1] are Q16.16.
+uint32_t tj_siren(int16_t* stereo, uint32_t frames, const int16_t* table256,
+                  uint32_t phase, uint32_t increment, const int32_t* gain);
+
 #if TJ_TEST
 bool tj_selftest(void);
 bool tj_bench(void);

@@ -16,10 +16,16 @@ void present(const uint16_t *pixels);
 void presentStrip(int x, int y, int w, const uint16_t *image);
 
 // Call from the game loop. Cues play asynchronously on the I2S output.
-void cue(uint8_t id);       // 1 accepted tap, 2 warning, 3 game over
+// 1 tap, 2 warning, 3 game over, 4 dispatch, 5 success, 6 missed deadline,
+// 7 collision / closure, 8 road reopened.
+void cue(uint8_t id);
+// 0 stop, 1 ambulance, 2 fire, 3 police. Proximity runs from 0 (far) to 255.
+void siren(uint8_t kind, uint8_t proximity);
 constexpr uint8_t MaxVolume=10;
 void volume(uint8_t level); // 0 mute, 1 soft (default), 10 loudest
 #if TJ_TEST
 bool audioRangeTest(); // Render into RAM without driving the amplifier.
+bool sirenKernelTest();
+bool effectsTest();
 #endif
 }  // namespace Board

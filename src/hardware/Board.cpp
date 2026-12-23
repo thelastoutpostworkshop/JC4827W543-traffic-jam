@@ -9,6 +9,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <math.h>
+#include <atomic>
 
 namespace Board {
 namespace {
@@ -55,65 +56,173 @@ static_assert(Amplitude[MaxVolume]<INT16_MAX);
 struct Sound {
   uint16_t pitch[3];
   int blocksPerNote;
+  uint8_t percent=100;
+  bool impact=false;
 };
 constexpr Sound Sounds[] = {
     {{1047, 0, 0}, 9},       // short confirmation
     {{740, 988, 0}, 16},     // rising warning
     {{523, 392, 262}, 24},   // falling cadence
+    {{1160, 1696, 0}, 10, 72}, // two short radio chirps
+    {{659, 988, 1318}, 15, 78}, // on time
+    {{587, 440, 294}, 14, 76},  // late
+    {{410, 0, 0}, 39, 85, true}, // impact with a short noise tail
+    {{554, 831, 0}, 18, 64},    // road clear
 };
+constexpr int SoundCount=sizeof(Sounds)/sizeof(Sounds[0]);
 i2s_chan_handle_t speaker = nullptr;
 TaskHandle_t player = nullptr;
-uint8_t level = 1;
+// Only the presentation task writes these controls. Publish all three as a
+// single word so the audio task cannot see a new vehicle with the old range.
+uint8_t level=1, vehicle=0, distanceGain=0;
+std::atomic<uint32_t> parameters{1};
+void publishAudio() {
+  parameters.store(level | (uint32_t(vehicle)<<8) | (uint32_t(distanceGain)<<16));
+  if (player) xTaskNotify(player,1u,eSetBits);
+}
 
 // One block of a single note. The hardware replay also uses this path to
 // verify the waveform and volume range without playing loud test sounds.
 void renderBlock(int16_t* samples,const Sound& sound,int note,int offset,int peak) {
   const int length = sound.blocksPerNote * Block;
   const float step = 6.28318531f * sound.pitch[note] / SampleRate;
+  peak=peak*sound.percent/100;
+  uint32_t noise=0x4f817a5bu+offset;
   for (int i=0;i<Block;++i) {
     const int t=offset+i;
     // Five-millisecond attack and a soft decay to zero at each note end.
     const float gain = t < Block ? float(t)/Block : float(length-1-t)/(length-1-Block);
-    const int16_t sample=int16_t(peak*gain*sinf(step*t));
+    float phase=step*t;
+    if (sound.impact) phase*=1.f-0.38f*t/length; // dropping pitch of the thud
+    float tone=sinf(phase);
+    if (sound.impact) {
+      noise=noise*1664525u+1013904223u;
+      const float hiss=float(int(noise>>16)-32768)/32768.f;
+      tone=gain*(0.64f*tone+0.36f*hiss);
+    }
+    const int16_t sample=int16_t(peak*gain*tone);
     samples[2*i]=samples[2*i+1]=sample;
   }
 }
 
-// The task sleeps when idle. DMA clears played samples to keep the speaker
-// silent. A newer command can interrupt playback at the next block boundary.
+// Keep room for the loudest possible cue and siren even before ducking.
+constexpr int SirenMax=56; // fraction of the selected level, in 1/256 units
+static_assert(Amplitude[MaxVolume]*(256+SirenMax)/256 < INT16_MAX);
+
+alignas(4) int16_t sine256[256];
+struct SirenVoice {
+  int age=0, gain=0;
+  uint32_t phase=0;
+  uint8_t kind=0;
+
+  // A short motif every four seconds gives the other cues breathing room.
+  // Distance changes the level, never the position in the motif.
+  void mix(int16_t* samples,uint8_t request,uint8_t proximity,int peak,bool duck) {
+    if (!request && !gain) { *this={}; return; }
+    if (request && request!=kind) {
+      kind=request;
+      age=0;
+    }
+    int hz, duration;
+    if (kind==1) {
+      hz=(age/44)%2 ? 744 : 970; // alternating ambulance tones
+      duration=264;
+    } else if (kind==2) {
+      hz=480+3*(age<180 ? age : 360-age); // long fire engine sweep
+      duration=360;
+    } else {
+      const int yelp=age%48;
+      hz=650+26*(yelp<24 ? yelp : 48-yelp); // quick police yelp
+      duration=240;
+    }
+    int target=0;
+    if (request && age<duration) {
+      target=peak*(12+(SirenMax-12)*proximity/255)/256;
+      if (duck) target/=2;
+      // Ease the siren in and out over 40 ms.
+      if (age<8) target=target*(age+1)/8;
+      if (duration-age<=8) target=target*(duration-age-1)/8;
+    }
+    if (target || gain) {
+      // Change pitch at block boundaries while keeping phase continuous.
+      const uint32_t step=uint32_t((uint64_t(hz)<<32)/SampleRate);
+      const int32_t ramp[]={gain*65536,(target-gain)*65536/(Block-1)};
+      phase=tj_siren(samples,Block,sine256,phase,step,ramp);
+    }
+    gain=target;
+    age=(age+1)%800;
+    if (!request) *this={};
+  }
+};
+
+// Notification bit 0 wakes sleeping audio for parameter changes. Remaining
+// bits retain coincident events, for example a crash followed by dispatch.
+// An ending cancels stale cues and an alert takes precedence over a tap.
+uint8_t takeCue(uint32_t& pending) {
+  if (pending&(1u<<3)) { pending=0; return 3; }
+  constexpr uint8_t priority[]={2,6,5,7,4,8,1};
+  for (uint8_t id:priority) {
+    if (!(pending&(1u<<id))) continue;
+    pending&=~((1u<<id)|(1u<<1));
+    return id;
+  }
+  return 0;
+}
+
 void playSounds(void *) {
-  int16_t samples[Block * 2];
-  const Sound *sound = nullptr;
-  int block = 0, peak = 0;
+  int16_t samples[Block*2];
+  SirenVoice voice;
+  const Sound* sound=nullptr;
+  uint32_t pending=0;
+  int block=0, peak=0;
+  uint8_t kind=0, proximity=0;
   for (;;) {
-    uint32_t command;
-    if (xTaskNotifyWait(0, UINT32_MAX, &command, sound ? 0 : portMAX_DELAY)) {
-      if (command == 0) {
-        sound = nullptr;
+    const bool busy=sound || pending || kind || voice.gain;
+    uint32_t events;
+    if (xTaskNotifyWait(0,UINT32_MAX,&events,busy ? 0 : portMAX_DELAY)) {
+      const uint32_t params=parameters.load();
+      peak=Amplitude[params&0xff];
+      kind=(params>>8)&0xff;
+      proximity=params>>16;
+      pending|=events&~1u;
+      if (!peak) {
+        sound=nullptr;
+        pending=kind=0;
+        voice={};
         continue;
       }
-      sound = &Sounds[(command & 0xff) - 1];
-      peak = Amplitude[command >> 8];
-      block = 0;
     }
-    if (!sound) continue;
-    const int note = block / sound->blocksPerNote;
-    if (note >= 3 || !sound->pitch[note]) {
-      sound = nullptr;
-      continue;
+    if (!sound && pending) {
+      const auto id=takeCue(pending);
+      if (id) sound=&Sounds[id-1];
+      block=0;
     }
-    const int first = block % sound->blocksPerNote * Block;
-    renderBlock(samples,*sound,note,first,peak);
-    size_t sent = 0;
-    if (i2s_channel_write(speaker, samples, sizeof(samples), &sent, 50) != ESP_OK ||
-        sent != sizeof(samples)) {
-      sound = nullptr;
+    if (!sound && !kind && !voice.gain) continue;
+    const bool foreground=sound!=nullptr;
+    if (sound) {
+      const int note=block/sound->blocksPerNote;
+      const int first=block%sound->blocksPerNote*Block;
+      renderBlock(samples,*sound,note,first,peak);
+      ++block;
+      const int next=block/sound->blocksPerNote;
+      if (next>=3 || !sound->pitch[next]) sound=nullptr;
+    } else {
+      memset(samples,0,sizeof(samples));
     }
-    ++block;
+    voice.mix(samples,kind,proximity,peak,foreground);
+    size_t sent=0;
+    if (i2s_channel_write(speaker,samples,sizeof(samples),&sent,50)!=ESP_OK ||
+        sent!=sizeof(samples)) {
+      sound=nullptr;
+      pending=kind=0;
+      voice={};
+    }
   }
 }
 
 esp_err_t startAudio() {
+  for (int i=0;i<256;++i)
+    sine256[i]=int16_t(32767.f*sinf(i*(6.28318531f/256)));
   i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
   channel.dma_desc_num = 4;
   channel.dma_frame_num = Block;
@@ -232,13 +341,22 @@ void presentStrip(int x,int y,int w,const uint16_t *image) {
 }
 
 void cue(uint8_t id) {
-  if (player && level && id >= 1 && id <= 3)
-    xTaskNotify(player, (uint32_t(level) << 8) | id, eSetValueWithOverwrite);
+  if (player && level && id>=1 && id<=SoundCount)
+    xTaskNotify(player,1u<<id,eSetBits);
+}
+
+void siren(uint8_t kind,uint8_t proximity) {
+  if (kind>3) kind=0;
+  if (!kind) proximity=0;
+  if (kind==vehicle && proximity==distanceGain) return;
+  vehicle=kind;
+  distanceGain=proximity;
+  if (level) publishAudio();
 }
 
 void volume(uint8_t value) {
   level = value > MaxVolume ? MaxVolume : value;
-  if (!level && player) xTaskNotify(player, 0, eSetValueWithOverwrite);
+  publishAudio();
 }
 
 #if TJ_TEST
@@ -247,7 +365,8 @@ bool audioRangeTest() {
   int previous=-1;
   for (unsigned v=0;v<=MaxVolume;++v) {
     int peak=0;
-    for (const auto& sound:Sounds) {
+    for (int i=0;i<3;++i) {
+      const auto& sound=Sounds[i];
       for (int n=0;n<3 && sound.pitch[n];++n) {
         int notePeak=0;
         for (int b=0;b<sound.blocksPerNote;++b) {
@@ -270,6 +389,95 @@ bool audioRangeTest() {
   Serial.printf("AUDIO levels=%u mute=0 old=%d max=%d pcm_peak=%d\n",
                 unsigned(MaxVolume),Amplitude[3],Amplitude[MaxVolume],previous);
   return true;
+}
+
+bool sirenKernelTest() {
+  // Include wraparound, negative samples, both saturation limits, silent
+  // input, attack/release ramps and untouched guards on each side.
+  int16_t pcm[2*Block+4];
+  for (int pass=0;pass<4;++pass) {
+    const int n=pass==0 ? 0 : pass==1 ? 17 : Block;
+    const int32_t ramp[]={pass==2 ? 0 : 6000*65536,
+                          pass==2 ? 65536*24 : pass==3 ? -65536*24 : 0};
+    for (int i=0;i<2*Block+4;++i) pcm[i]=1234;
+    for (int i=0;i<n;++i)
+      pcm[2*i+2]=pcm[2*i+3]=i%3==0 ? 0 : i%3==1 ? 32600 : -32600;
+    uint32_t phase=0xfedcba98u;
+    constexpr uint32_t step=0x0793e5abu;
+    const uint32_t end=tj_siren(pcm+2,n,sine256,phase,step,ramp);
+    if (pcm[0]!=1234 || pcm[1]!=1234 || pcm[2*n+2]!=1234 || pcm[2*n+3]!=1234)
+      return false;
+    for (int i=0;i<n;++i) {
+      const int base=i%3==0 ? 0 : i%3==1 ? 32600 : -32600;
+      const int mix=base+((int(sine256[phase>>24])*((ramp[0]+ramp[1]*i)>>16))>>15);
+      const int expected=mix<-32768 ? -32768 : mix>32767 ? 32767 : mix;
+      if (pcm[2*i+2]!=expected || pcm[2*i+3]!=expected) return false;
+      phase+=step;
+    }
+    if (phase!=end) return false;
+  }
+  return true;
+}
+
+bool effectsTest() {
+  // RAM only. Check the three motifs at both ends of the distance range,
+  // the quiet interval, a foreground cue, and the release to silence.
+  int16_t samples[Block*2];
+  constexpr int peak=Amplitude[MaxVolume];
+  int loudest=0;
+  uint32_t signatures[3]={};
+  for (int k=1;k<=3;++k) {
+    SirenVoice voice;
+    int farPeak=0, nearPeak=0;
+    for (int block=0;block<400;++block) {
+      memset(samples,0,sizeof(samples));
+      voice.mix(samples,k,block<32 ? 0 : 255,peak,false);
+      for (int i=0;i<Block;++i) {
+        const int a=abs(int(samples[2*i]));
+        if (samples[2*i]!=samples[2*i+1] || a>peak*SirenMax/256+1 ||
+            (block>=360 && a)) return false;
+        if (block<32 && a>farPeak) farPeak=a;
+        if (block>=32 && a>nearPeak) nearPeak=a;
+      }
+      signatures[k-1]=signatures[k-1]*33+uint16_t(samples[26]);
+    }
+    if (!farPeak || nearPeak<4*farPeak) return false;
+    voice.age=32;
+    memset(samples,0,sizeof(samples));
+    voice.mix(samples,k,255,peak,false);
+    memset(samples,0,sizeof(samples));
+    voice.mix(samples,0,0,peak,false);
+    if (voice.kind || voice.gain || samples[2*Block-1]) return false;
+  }
+  if (signatures[0]==signatures[1] || signatures[0]==signatures[2] ||
+      signatures[1]==signatures[2]) return false;
+  for (int id=4;id<=SoundCount;++id) {
+    const Sound& sound=Sounds[id-1];
+    SirenVoice voice;
+    int effectPeak=0;
+    for (int n=0;n<3 && sound.pitch[n];++n) {
+      for (int b=0;b<sound.blocksPerNote;++b) {
+        renderBlock(samples,sound,n,b*Block,peak);
+        if ((!b && samples[0]) ||
+            (b+1==sound.blocksPerNote && samples[2*Block-2])) return false;
+        for (int i=0;i<Block;++i) {
+          const int a=abs(int(samples[2*i]));
+          if (a>effectPeak) effectPeak=a;
+        }
+        voice.mix(samples,1,255,peak,true);
+        for (int i=0;i<Block;++i) {
+          if (samples[2*i]!=samples[2*i+1]) return false;
+          const int a=abs(int(samples[2*i]));
+          if (a>loudest) loudest=a;
+        }
+      }
+    }
+    if (effectPeak<peak/4 || effectPeak>peak) return false;
+  }
+  uint32_t events=(1u<<1)|(1u<<4)|(1u<<7);
+  if (takeCue(events)!=7 || takeCue(events)!=4 || events) return false;
+  Serial.printf("EFFECTS sirens=3 cues=5 mixed_peak=%d\n",loudest);
+  return loudest>0 && loudest<INT16_MAX;
 }
 #endif
 }  // namespace Board

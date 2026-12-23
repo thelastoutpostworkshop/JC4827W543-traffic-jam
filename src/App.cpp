@@ -87,6 +87,7 @@ void handle(const Command& input) {
 #if TJ_TEST
 // Repeat the suite so attaching mid-run never requires a serial command.
 uint32_t run = 0, savedTick = 0;
+uint8_t savedSeconds=0;
 int cases = 0, failed = 0;
 TouchFilter synthetic;
 void check(const char* name, bool pass) {
@@ -102,7 +103,7 @@ void inject(bool down,int x,int y) {
 void click(int x,int y) { inject(true,x,y); inject(false,x,y); }
 // Accelerated rounds use the live press filter and handler. Keep their frames
 // and sounds off the LCD, and yield regularly so the idle task can run.
-struct Result { uint32_t ticks, trips; int score; };
+struct Result { uint32_t ticks, trips; int score; uint32_t calls, rescues, diversions; };
 Result drive(Policy policy) {
     restart();
     Driver driver;
@@ -129,9 +130,10 @@ Result drive(Policy policy) {
     }
     const auto& f=state.frame;
     finishRound();
-    Serial.printf("DRIVE city=%d policy=%d ticks=%u trips=%u score=%d taps=%u peak=%u max_us=%u\n",
-                  int(state.city),int(policy),f.tick,f.trips,f.score,state.taps,peak,maxStep);
-    return {f.tick,f.trips,f.score};
+    Serial.printf("DRIVE city=%d policy=%d ticks=%u trips=%u score=%d taps=%u peak=%u max_us=%u calls=%u rescues=%u detours=%u\n",
+                  int(state.city),int(policy),f.tick,f.trips,f.score,state.taps,peak,maxStep,
+                  f.response.calls,f.response.rescues,f.response.diversions);
+    return {f.tick,f.trips,f.score,f.response.calls,f.response.rescues,f.response.diversions};
 }
 void strategies() {
     const size_t before=ESP.getFreeHeap();
@@ -144,6 +146,9 @@ void strategies() {
     check("balance",rotation.score>mainRoad.score && smart.score>mainRoad.score);
     check("deterministic",smart.ticks==replay.ticks && smart.trips==replay.trips &&
           smart.score==replay.score);
+    check("midtown-calls",smart.calls>=3 && smart.rescues && smart.diversions &&
+          smart.calls==replay.calls && smart.rescues==replay.rescues &&
+          smart.diversions==replay.diversions);
     const int midtownBest=state.best;
     click(125,211);
     click(350,120);
@@ -165,6 +170,9 @@ void strategies() {
           state.best==record && !state.frame.tick && !state.taps);
     const auto again=drive(Policy::Adaptive);
     check("mtl-repeat",mtl.score==again.score && mtl.trips==again.trips && mtl.ticks==again.ticks);
+    check("port-calls",mtl.calls>=3 && mtl.rescues && mtl.diversions &&
+          mtl.calls==again.calls && mtl.rescues==again.rescues &&
+          mtl.diversions==again.diversions);
     click(120,210);
     check("city-return",state.mode==Mode::Title);
     click(126,100);
@@ -181,12 +189,16 @@ void replay(int i) {
         ++run;
         cases=failed=0;
         state.city=City::Midtown;
-        Serial.printf("BEGIN build=cities-3 suite=8 run=%u seed=%u\n",run,Seed);
+        Serial.printf("BEGIN build=response-2 suite=9 run=%u seed=%u\n",run,Seed);
         restart();
         state.volume=0;
         state.healthy=true;
         check("audio-range",Board::audioRangeTest());
+        check("siren-kernel",Board::sirenKernelTest());
+        check("effects",Board::effectsTest());
         check("assembly",tj_selftest());
+        check("incident-routes",incidentRouteTest());
+        check("response",responseTest());
         check("cycles",tj_bench());
         check("turn-kernel",turnSelfTest());
         check("routes",routesSelfTest());
@@ -285,7 +297,39 @@ void replay(int i) {
     if (i==295) {
         check("mtl-played",state.taps==4 && state.mode==Mode::Running &&
               state.healthy && game.valid() && state.frame.tick==77);
-        Serial.printf("END build=cities-3 run=%u expected=42 cases=%d passed=%d failed=%d\n",
+        // A call can be deferred while an approach or accident site is
+        // occupied. Advance the real simulation to the first safe dispatch
+        // (bounded at 20 s), then exercise its timer at normal speed.
+        while (state.frame.tick<400 && !state.frame.over && !state.frame.response.kind) {
+            game.step();
+            game.snapshot(state.frame);
+            state.healthy &= game.valid();
+        }
+        Serial.printf("DISPATCH run=%u tick=%u block=%d unit=%u seconds=%u\n",run,
+                      state.frame.tick,int(state.frame.response.block),
+                      unsigned(state.frame.response.kind),unsigned(state.frame.response.seconds));
+    }
+    if (i==328) {
+        const auto& r=state.frame.response;
+        check("dispatch-live",r.kind==1 && r.block>=0 && r.seconds && r.remaining &&
+              state.healthy && game.valid());
+        savedTick=state.frame.tick;
+        savedSeconds=r.seconds;
+        click(457,21);
+    }
+    if (i==338) {
+        check("dispatch-pause",state.mode==Mode::Paused && state.frame.tick==savedTick &&
+              state.frame.response.kind==1 && state.frame.response.seconds==savedSeconds);
+        click(340,190);
+    }
+    if (i==378) {
+        check("dispatch-resume",state.mode==Mode::Running && state.frame.tick==savedTick+40 && state.frame.response.seconds+2==savedSeconds &&
+              state.frame.response.kind==1 && state.healthy && game.valid());
+        click(457,21);
+        click(224,190);
+        check("dispatch-reset",state.mode==Mode::Ready && !state.frame.response.calls &&
+              !state.frame.response.kind && state.frame.response.block<0 && !state.frame.tick);
+        Serial.printf("END build=response-2 run=%u expected=52 cases=%d passed=%d failed=%d\n",
                       run,cases,cases-failed,failed);
     }
 }
@@ -296,8 +340,8 @@ void simulate(void*) {
     uint32_t phase=0;
     for (;;) {
 #if TJ_TEST
-        replay(phase++%300);
-        if (phase%300==1) wake=xTaskGetTickCount(); // exclude fast-forward self-tests
+        replay(phase++%385);
+        if (phase%385==1 || phase%385==296) wake=xTaskGetTickCount(); // exclude fast-forward self-tests
 #else
         Command input;
         while (xQueueReceive(commands,&input,0)==pdTRUE)
@@ -354,6 +398,7 @@ void updateView() {
     const uint32_t taps=view.taps;
     const int countdown=view.frame.countdown;
     const Mode old=view.mode;
+    const auto previous=view.frame.response;
     if(xQueueReceive(snapshots,&view,0)!=pdTRUE) return;
 #if !TJ_TEST
     // Preview the drag at a comfortable cadence. Keep intermediate levels
@@ -373,6 +418,18 @@ void updateView() {
         savedLevel=activeLevel;
     }
 #endif
+    const auto& call=view.frame.response;
+    const bool running=view.mode==Mode::Running;
+    Board::siren(running ? call.kind : 0,call.proximity);
+    // Compare counters rather than exact ticks. The one-slot queue may
+    // coalesce two snapshots during a display transfer.
+    if (running && call.calls>previous.calls) {
+        Board::cue(7);
+        Board::cue(4);
+    }
+    if (running && call.result && call.result!=previous.result)
+        Board::cue(call.result==1 ? 5 : 6);
+    if (running && previous.block>=0 && call.block<0) Board::cue(8);
     if(old!=Mode::Finished && view.mode==Mode::Finished) {
         Board::cue(3);
 #if !TJ_TEST
@@ -392,12 +449,13 @@ void startTrafficJam() {
     // Drop diagnostics under backpressure instead of stalling either core.
     Serial.setTxTimeoutMs(0);
     delay(250);
-    Serial.printf("Traffic Jam | Cities 3 | test=%d\n",TJ_TEST);
+    Serial.printf("Traffic Jam | Response 2 | test=%d\n",TJ_TEST);
     if (!Board::begin() || !Renderer::begin()) return;
     snapshots=xQueueCreate(1,sizeof(Screen));
     commands=xQueueCreate(16,sizeof(Command));
     if(!snapshots || !commands) return;
 #if TJ_TEST
+    delay(1200); // Let the USB monitor attach before the first suite header.
     activeLevel=0; // Synthetic touches never play the high-volume preview.
 #else
     if(settings.begin("traffic-jam",false)) {
@@ -443,12 +501,14 @@ void updateTrafficJam() {
     ++frames;
     const uint32_t now=millis();
     if(now-report>=1000) {
-        char reportLine[288];
+        char reportLine[352];
         int len=snprintf(reportLine,sizeof(reportLine),"%s test=%d mode=%d tick=%u cars=%d waiting=%u pending=%u flow=%d trips=%u taps=%u left=%u right=%u "
-                      "fps=%.1f sim_us=%u draw_us=%u lcd_us=%u heap=%u psram=%u\n",
+                      "unit=%u block=%d calls=%u rescues=%u fps=%.1f sim_us=%u draw_us=%u lcd_us=%u heap=%u psram=%u\n",
             view.mode==Mode::Title ? "TITLE" : view.city==City::Midtown ? "MIDTOWN" : "MONTREAL",
             TJ_TEST,int(view.mode),view.frame.tick,view.frame.count,view.frame.waiting,view.frame.pending,view.frame.flow,
-            view.frame.trips,view.taps,view.frame.leftTurns,view.frame.rightTurns,frames*1000.f/(now-report),view.stepUs,
+            view.frame.trips,view.taps,view.frame.leftTurns,view.frame.rightTurns,
+            unsigned(view.frame.response.kind),int(view.frame.response.block),view.frame.response.calls,
+            view.frame.response.rescues,frames*1000.f/(now-report),view.stepUs,
             draw/frames,send/frames,ESP.getFreeHeap(),ESP.getPsramSize());
         if (len>0 && len<int(sizeof(reportLine)) && Serial.availableForWrite()>=len)
             Serial.write(reinterpret_cast<const uint8_t*>(reportLine),len);

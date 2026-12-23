@@ -164,3 +164,38 @@ tj_sprite_scalar:
 .Ltj_scalar_done:
     retw
     .size tj_sprite_scalar, .-tj_sprite_scalar
+
+    // Mix one 48 kHz block into the two identical I2S slots. One full
+    // revolution spans 2^32, so the high byte indexes the Q15 sine table.
+    // a2 buffer, a3 frames, a4 sine table, a5 phase, a6 step, a7 gain ramp.
+    .section .text.tj_siren, "ax", @progbits
+    .align 4
+    .global tj_siren
+    .type tj_siren, @function
+tj_siren:
+    entry   a1, 32
+    l32i    a8, a7, 0
+    l32i    a9, a7, 4
+    movi    a14, -1
+    slli    a13, a14, 15        // -32768
+    sub     a14, a14, a13       //  32767
+    loopnez a3, .Ltj_siren_end
+    extui   a10, a5, 24, 8
+    addx2   a10, a10, a4
+    l16si   a11, a10, 0
+    srai    a10, a8, 16
+    l16si   a12, a2, 0
+    mull    a11, a11, a10
+    add     a5, a5, a6
+    add     a8, a8, a9
+    srai    a11, a11, 15
+    add     a12, a12, a11
+    min     a12, a12, a14
+    max     a12, a12, a13
+    s16i    a12, a2, 0
+    s16i    a12, a2, 2
+    addi    a2, a2, 4
+.Ltj_siren_end:
+    mov     a2, a5
+    retw
+    .size tj_siren, .-tj_siren

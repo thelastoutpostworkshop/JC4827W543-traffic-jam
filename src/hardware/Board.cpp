@@ -1,4 +1,8 @@
 #include "Board.h"
+#include "../graphics/Transfer.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <esp_heap_caps.h>
 #include "../asm/Kernels.h"
 
 #include <Arduino.h>
@@ -6,7 +10,6 @@
 #include <TAMC_GT911.h>
 #include <Wire.h>
 #include <driver/i2s_std.h>
-#include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <math.h>
 #include <atomic>
@@ -300,6 +303,40 @@ esp_err_t startAudio() {
   speaker = nullptr;
   return status;
 }
+// The renderer can start its next frame while the LCD task consumes this
+// one. Ownership of both the window list and its pixel storage crosses the
+// task boundary exactly once per submission. No frames can be dropped.
+Transfer transfer;
+uint16_t* packed=nullptr;
+SemaphoreHandle_t available=nullptr;
+TaskHandle_t writer=nullptr;
+uint32_t lastWrite=0;
+void displayTask(void*) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+    const uint32_t start=micros();
+    uint16_t* src=packed;
+    for (int i=0;i<transfer.count;++i) {
+      const auto& w=transfer.windows[i];
+      // The non-const Arduino_GFX overload transfers rows in DMA batches.
+      lcd.draw16bitRGBBitmap(w.x,w.y,src,w.w,w.h);
+      src+=w.w*w.h;
+    }
+    lastWrite=micros()-start;
+    xSemaphoreGive(available);
+    // Leave idle time even when the next transfer is already waiting.
+    vTaskDelay(2);
+  }
+}
+
+bool startDisplayTask() {
+  static_assert(Width==Transfer::Width && Height==Transfer::Height);
+  packed=static_cast<uint16_t*>(heap_caps_malloc(Width*Height*2,MALLOC_CAP_SPIRAM));
+  available=xSemaphoreCreateBinary();
+  if (!packed || !available) return false;
+  xSemaphoreGive(available);
+  return xTaskCreatePinnedToCore(displayTask,"traffic-lcd",4096,nullptr,1,&writer,0)==pdPASS;
+}
 }  // namespace
 
 bool begin() {
@@ -326,6 +363,10 @@ bool begin() {
     return false;
   }
   Serial.println("[touch] GT911 detected at 0x5D");
+  if (!startDisplayTask()) {
+    Serial.println("[display] could not start transfer task");
+    return false;
+  }
   const esp_err_t audio = startAudio();
   Serial.printf("[audio] I2S 48 kHz, external speaker output, %s\n", esp_err_to_name(audio));
   return true;
@@ -370,19 +411,24 @@ bool touch(int16_t &x, int16_t &y) {
   return down;
 }
 
-void present(const uint16_t *pixels) {
-  if (!displayReady || !pixels) return;
-  // Arduino_GFX 1.7.0's RAM overload bulk-copies into the QSPI DMA buffer.
-  // It only reads the source. The const overload sends a command per pixel.
-  lcd.draw16bitRGBBitmap(0, 0, const_cast<uint16_t *>(pixels), Width, Height);
-}
-
-void presentStrip(int x,int y,int w,const uint16_t *image) {
-  // The RAM bitmap API expects a packed rectangle. Coalesce adjacent
-  // tiles into a single window and reuse the buffer after the blocking write.
-  alignas(16) static uint16_t strip[Width * 16];
-  for(int i=0; i<16; ++i) tj_copy(strip+i*w,image+(y+i)*Width+x,w);
-  lcd.draw16bitRGBBitmap(x,y,strip,w,16);
+uint32_t present(const uint16_t* pixels,const uint32_t* rows) {
+  xSemaphoreTake(available,portMAX_DELAY);
+  uint32_t elapsed=lastWrite;
+  lastWrite=0;
+  transfer.pack(packed,pixels,rows);
+  if (!transfer.count) {
+    xSemaphoreGive(available);
+    return elapsed;
+  }
+  xTaskNotifyGive(writer);
+  if (!rows) {
+    // Complete a menu/map change before accepting taps in its new mode.
+    xSemaphoreTake(available,portMAX_DELAY);
+    elapsed+=lastWrite;
+    lastWrite=0;
+    xSemaphoreGive(available);
+  }
+  return elapsed;
 }
 
 void cue(uint8_t id) {

@@ -130,7 +130,7 @@ Result drive(Policy policy) {
             break;
         }
         if (state.frame.count>int(peak)) peak=state.frame.count;
-        if (!(t%128)) vTaskDelay(1);
+        if (!(t%64)) vTaskDelay(2);
     }
     const auto& f=state.frame;
     finishRound();
@@ -231,17 +231,20 @@ void playTo(City city,uint32_t target) {
         game.step();
         game.snapshot(state.frame);
         state.healthy &= game.valid();
-        if (!(state.frame.tick%128)) vTaskDelay(1);
+        if (!(state.frame.tick%64)) vTaskDelay(2);
     }
     state.healthy &= state.frame.tick==target;
 }
 
 void replay(int i) {
     if(i==0) {
+        // Allow the first full display transfer and the CPU 0 idle task to
+        // finish before the high-priority, accelerated test workload.
+        vTaskDelay(pdMS_TO_TICKS(120));
         ++run;
         cases=failed=0;
         state.city=City::Midtown;
-        Serial.printf("BEGIN build=weather-1 suite=11 run=%u seed=%u\n",run,Seed);
+        Serial.printf("BEGIN build=weather-4 suite=11 run=%u seed=%u\n",run,Seed);
         restart();
         state.volume=0;
         state.healthy=true;
@@ -265,6 +268,7 @@ void replay(int i) {
         check("rush",rushTest());
         check("green-wave",waveTest());
         check("gridlock",gridlockTest());
+        vTaskDelay(2);
         strategies();
         state.mode=Mode::Title;
         click(10,30);
@@ -441,7 +445,7 @@ void replay(int i) {
         click(224,190);
         check("weather-retry",state.mode==Mode::Ready && !state.frame.tick &&
               !Weather::at(state.frame.tick).lightKey() && game.valid());
-        Serial.printf("END build=weather-1 run=%u expected=72 cases=%d passed=%d failed=%d\n",
+        Serial.printf("END build=weather-4 run=%u expected=72 cases=%d passed=%d failed=%d\n",
                       run,cases,cases-failed,failed);
     }
 }
@@ -489,23 +493,6 @@ void pollTouch() {
     }
     Serial.printf("TAP x=%d y=%d junction=%d tick=%u\n",p.x,p.y,junction(p,paintedCity),view.frame.tick);
 #endif
-}
-
-void sendChanges(const uint16_t *image) {
-    const auto &changed=Renderer::damage();
-    if(changed.full) {
-        Board::present(image);
-        return;
-    }
-    for (int row=0; row<17; ++row) {
-        uint32_t bits=changed.rows[row];
-        while (bits) {
-            const int left=__builtin_ctz(bits);
-            const int n=__builtin_ctz(~(bits>>left));
-            Board::presentStrip(16*left,16*row,16*n,image);
-            bits &= ~(((1u<<n)-1)<<left);
-        }
-    }
 }
 
 void updateView() {
@@ -559,11 +546,11 @@ void updateView() {
 
 void startTrafficJam() {
     Serial.begin(115200);
-    // USB Serial/JTAG can be powered while no host reads its ring buffer.
-    // Drop diagnostics under backpressure instead of stalling either core.
-    Serial.setTxTimeoutMs(0);
+    // Keep play nonblocking with no host attached. During replay, allow
+    // brief waits for USB to drain bursts of adjacent CASE records.
+    Serial.setTxTimeoutMs(TJ_TEST ? 2 : 0);
     delay(250);
-    Serial.printf("Traffic Jam | Weather 1 | test=%d\n",TJ_TEST);
+    Serial.printf("Traffic Jam | Weather 4 | test=%d\n",TJ_TEST);
     if (!Board::begin() || !Renderer::begin()) return;
     snapshots=xQueueCreate(1,sizeof(Screen));
     commands=xQueueCreate(16,sizeof(Command));
@@ -595,7 +582,7 @@ void updateTrafficJam() {
         delay(1000);
         return;
     }
-    static uint32_t deadline=0, report=millis(), frames=0, draw=0, send=0;
+    static uint32_t deadline=0, report=millis(), frames=0, draw=0, send=0, submit=0;
     pollTouch();
     updateView();
     uint32_t t=micros();
@@ -607,18 +594,19 @@ void updateTrafficJam() {
     if(highlight>=0 && int32_t(millis()-clearAt)>=0) highlight=-1;
     const auto *image=Renderer::paint(view,highlight,t);
     uint32_t drawn=micros();
-    sendChanges(image);
+    const auto& dirty=Renderer::damage();
+    send+=Board::present(image,dirty.full ? nullptr : dirty.rows);
     painted=view.mode;
     paintedCity=view.city;
     draw+=drawn-t;
-    send+=micros()-drawn;
+    submit+=micros()-drawn;
     ++frames;
     const uint32_t now=millis();
     if(now-report>=1000) {
         const auto sky=Weather::at(view.frame.tick);
         char reportLine[352];
         int len=snprintf(reportLine,sizeof(reportLine),"%s test=%d mode=%d tick=%u cars=%d waiting=%u pending=%u flow=%d trips=%u taps=%u %s=%u %s=%u "
-                      "unit=%u block=%d calls=%u rescues=%u sky=%d rain=%u fps=%.1f sim_us=%u draw_us=%u lcd_us=%u heap=%u psram=%u\n",
+                      "unit=%u block=%d calls=%u rescues=%u sky=%d rain=%u fps=%.1f sim_us=%u draw_us=%u submit_us=%u lcd_us=%u heap=%u psram=%u\n",
             view.mode==Mode::Title ? "TITLE" : view.city==City::Midtown ? "MIDTOWN" :
             view.city==City::Paris ? "PARIS" : "MONTREAL",
             TJ_TEST,int(view.mode),view.frame.tick,view.frame.count,view.frame.waiting,view.frame.pending,view.frame.flow,
@@ -626,11 +614,11 @@ void updateTrafficJam() {
             view.city==City::Paris ? "exits" : "right",view.frame.rightTurns,
             unsigned(view.frame.response.kind),int(view.frame.response.block),view.frame.response.calls,
             view.frame.response.rescues,sky.lightKey(),unsigned(sky.rain),frames*1000.f/(now-report),view.stepUs,
-            draw/frames,send/frames,ESP.getFreeHeap(),ESP.getPsramSize());
+            draw/frames,submit/frames,send/frames,ESP.getFreeHeap(),ESP.getPsramSize());
         if (len>0 && len<int(sizeof(reportLine)) && Serial.availableForWrite()>=len)
             Serial.write(reinterpret_cast<const uint8_t*>(reportLine),len);
         report=now;
-        frames=draw=send=0;
+        frames=draw=submit=send=0;
     }
     delay(1);
 }

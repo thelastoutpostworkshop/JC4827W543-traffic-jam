@@ -2,7 +2,7 @@
 // A capture can start halfway through one run and end halfway through another.
 'use strict';
 const fs = require('node:fs');
-const build = 'weather-1';
+const build = 'weather-4';
 const checks = new Set([
   'blend', 'weather', 'rain-audio', 'twilight', 'night-rain', 'weather-pause',
   'weather-resume', 'day-rain', 'weather-retry',
@@ -21,7 +21,7 @@ function verify(text) {
   let active, complete = 0;
   for (const line of text.split(/\r?\n/)) {
     const fields = Object.fromEntries([...line.matchAll(/(\w+)=([\w-]+)/g)].map(m => [m[1], m[2]]));
-    if (/Guru Meditation|panic'ed|abort\(\)|^ERROR |^CASE .* FAIL\b/.test(line)) {
+    if (/task_wdt:|Guru Meditation|panic'ed|abort\(\)|^ERROR |^CASE .* FAIL\b/.test(line)) {
       throw new Error(line);
     }
     if (line.startsWith('BEGIN ')) {

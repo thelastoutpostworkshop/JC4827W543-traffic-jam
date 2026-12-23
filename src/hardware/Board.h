@@ -11,9 +11,9 @@ bool begin();
 // Coordinates are valid while down, in landscape screen pixels.
 bool touch(int16_t &x, int16_t &y);
 
-// Transfer one native-endian 480 x 272 RGB565 frame before returning.
-void present(const uint16_t *pixels);
-void presentStrip(int x, int y, int w, const uint16_t *image);
+// Copy marked tiles to the LCD task. Null rows request a full synchronous
+// frame. Return the time spent on completed LCD transfers in microseconds.
+uint32_t present(const uint16_t* pixels,const uint32_t* rows);
 
 // Call from the game loop. Cues play asynchronously on the I2S output.
 // 1 tap, 2 warning, 3 game over, 4 dispatch, 5 success, 6 missed deadline,

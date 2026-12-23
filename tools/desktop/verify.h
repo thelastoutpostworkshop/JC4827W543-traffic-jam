@@ -2,6 +2,7 @@
 // Compare every RGB565 word with the composited frame, including frames
 // after menu switches, badge changes, removed cars and a paused clock.
 #include "../../src/graphics/Renderer.h"
+#include "../../src/graphics/Transfer.h"
 #include <string.h>
 #include "../../src/engine/Weather.h"
 
@@ -13,16 +14,50 @@ extern "C" void tj_sprite(uint16_t* dst, const uint16_t* src, uint32_t n) {
 }
 
 namespace {
-uint16_t lcd[480*272];
+uint16_t lcd[480*272],packed[480*272];
+Transfer tx;
 int errors=0, frames=0;
 bool exportFrames=false;
+// Exercise both limits independently of the current artwork. Alternating
+// tiles use all 255 descriptors. Solid rows use one full screen of pixels.
+bool transferLimits() {
+    uint32_t rows[Transfer::Height/16]{};
+    for (int i=0;i<480*272;++i) lcd[i]=uint16_t(i*37);
+    tx.pack(packed,lcd,rows);
+    if (tx.count) return false;
+    for (auto& row:rows) row=0x55555555u;
+    tx.pack(packed,lcd,rows);
+    if (tx.count!=Transfer::Capacity) return false;
+    const uint16_t* next=packed;
+    for (int i=0;i<tx.count;++i) {
+        const auto& w=tx.windows[i];
+        if (w.x!=32*(i%15) || w.y!=16*(i/15) || w.w!=16 || w.h!=16) return false;
+        for (int k=0;k<16;++k,next+=16)
+            if (memcmp(next,lcd+480*(w.y+k)+w.x,16*sizeof(*lcd))) return false;
+    }
+    for (auto& row:rows) row=UINT32_MAX;
+    tx.pack(packed,lcd,rows);
+    const auto& all=tx.windows[0];
+    const bool ok=tx.count==1 && !all.x && !all.y && all.w==480 &&
+                  all.h==272 && !memcmp(packed,lcd,sizeof(lcd));
+    memset(lcd,0,sizeof(lcd));
+    return ok;
+}
 void draw(const Screen& s,const char* name=nullptr,int j=-1,int age=43000) {
     const auto* img=Renderer::paint(s,j,s.stamp+age);
     const auto& changes=Renderer::damage();
     ++frames;
+    tx.pack(packed,img,changes.full ? nullptr : changes.rows);
+    const uint16_t* src=packed;
+    for (int j=0;j<tx.count;++j) {
+        const auto& w=tx.windows[j];
+        for (int k=0;k<w.h;++k) {
+            memcpy(lcd+(w.y+k)*480+w.x,src,w.w*2);
+            src+=w.w;
+        }
+    }
     for (int y=0;y<272;++y) for (int x=0;x<480;++x) {
         const int i=y*480+x;
-        if (changes.full || (changes.rows[y/16]&(1u<<(x/16)))) lcd[i]=img[i];
         if (lcd[i]!=img[i]) {
             if (++errors<=10) fprintf(stderr,"Missed %d,%d frame=%d mode=%d tick=%u\n",
                                       x,y,frames,int(s.mode),s.frame.tick);
@@ -39,6 +74,10 @@ void draw(const Screen& s,const char* name=nullptr,int j=-1,int age=43000) {
 
 int main(int argc,char** argv) {
     exportFrames=argc==2 && !strcmp(argv[1],"--export");
+    if (!transferLimits()) {
+        fprintf(stderr,"Invalid LCD window packing\n");
+        return 1;
+    }
     if (!Renderer::begin()) return 1;
     Screen s{};
     s.stamp=100000;

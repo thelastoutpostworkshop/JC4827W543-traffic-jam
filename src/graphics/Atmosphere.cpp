@@ -98,7 +98,7 @@ uint16_t wet(uint16_t color,bool dark,bool asphalt,int x,int y) {
 
 bool begin() {
     store=static_cast<uint16_t*>(heap_caps_malloc(4*Pixels*2,MALLOC_CAP_SPIRAM));
-    lights=static_cast<Beam*>(heap_caps_malloc(32*sizeof(Beam),MALLOC_CAP_SPIRAM));
+    lights=static_cast<Beam*>(heap_caps_malloc(32*sizeof(Beam),MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     if (!store || !lights) return false;
     buildBeams();
     return true;
@@ -149,10 +149,10 @@ void load(City city,const uint16_t* day,uint16_t* map) {
 }
 
 uint32_t update(int key,bool finish,uint16_t* map) {
-    // Spread each 1/32 fade step over four presentation frames. A map
+    // Spread each 1/32 fade step over up to five presentation frames. A map
     // switch, pause or large time jump resolves all strips immediately.
     const int lo=(key+32)/32, level=(key+32)%32;
-    const int limit=finish || mag(levels[cursor]-key)>1 ? Rows : 5;
+    const int limit=finish || mag(levels[cursor]-key)>1 ? Rows : 4;
     uint32_t dirty=0;
     int done=0;
     for (int k=0;k<Rows && done<limit;++k) {

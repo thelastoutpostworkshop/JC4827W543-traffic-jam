@@ -1,0 +1,78 @@
+# Traffic Jam development plan
+
+**First playable goal** — Manage a three-by-three grid during rush hour. The player should be able to see a queue forming, tap a junction to relieve it, and watch the effect travel down the street.
+
+## Midtown
+
+![Midtown screen at the native 480 by 272 resolution](docs/midtown-480x272.png)
+
+[Inspect the larger illustration](docs/midtown-detail.png)
+
+Midtown is a New York-inspired district beside a river. Three avenues meet three cross streets leading to bridges. Cars follow routes from an entrance to an exit. The first level teaches timing through the street layout.
+
+For example, two full blocks separate an avenue from the river. Opening the upstream light first does little because the next block is full. Opening the bridge approach first creates space. The player can then release each queue in sequence and send a wave of cars across the bridges.
+
+### Look and feel
+
+- Use a contemporary, sunlit miniature city with smooth edges, soft directional shadows, rounded cars, and clear sans-serif type. Give each neighborhood recognizable landmarks such as the fountain, tennis court, and marina.
+- Keep all nine junctions visible in landscape. Use dark, quiet roads and brighter moving cars. Draw green chevrons along the open direction and red stop bars across closed approaches. Show amber during a switch. Make direction readable in grayscale.
+- Show district, elapsed time, completed trips, flow percentage, and pause along the top. Keep detailed statistics on the results screen. The screenshot values are illustrative.
+- Start with 48 × 48 pixel touch areas centered on each junction. A touch immediately highlights the requested junction. Interpolate vehicle positions between simulation ticks and use curved paths through turns. Test for ghosting, clipping, and tearing under heavy traffic.
+- Prepare antialiased scenery and sprites offline. Bake shadows into the scenery, cache it in PSRAM, and update only the changing regions during play. Preserve highlights and contrast after conversion to RGB565.
+
+### Rules and scoring
+
+- **Signals.** One tap requests a switch between north-south and east-west. Ignore held touches and repeated taps during a switch. Move from green to amber to all-red. Allow cars already crossing to clear before granting the opposing green.
+- **Vehicles.** Start with straight movements and right turns. Maintain lane order and a minimum gap. A car can enter an intersection only if its path is free and it can reserve room in the receiving lane.
+- **Demand.** Increase arrivals in waves. Retain arrivals queued outside the map. Use a fixed seed for retries so players can compare strategies under the same conditions.
+- **Flow.** Over a rolling ten-second window, divide total time spent moving by total vehicle time, including time waiting to enter. Show a dash if the window contains no traffic.
+- **Score.** Reward trips completed and deduct points for cumulative waiting time, including unfinished trips. Show the worst wait on the results screen. Tune the weights so a balanced rotation beats a permanently green avenue under balanced demand.
+- **Gridlock.** Start a visible countdown when a heavily congested network stops moving. Cancel it when cars advance. Allow enough time for a complete signal change. If the countdown expires, show results and offer a one-tap retry.
+
+### Speaker feedback
+
+Play a short, soft click when a tap is accepted, an alert when gridlock threatens, and a brief cue at the end of a round. Rate-limit warnings so persistent queues stay quiet. Let players mute the game or adjust volume in the pause menu. Retain the setting across restarts. Pair every cue with visible feedback.
+
+Queue sound events for nonblocking I²S playback. Test at low volume first. Check that bursts of taps produce one cue per accepted switch and that audio never delays simulation ticks or frame transfers.
+
+## Target and workflow
+
+| Item | Plan |
+| --- | --- |
+| Hardware | Guition JC4827W543C, capacitive touch, ESP32-S3, 4.3-inch 480 × 272 screen. Expected memory is 4 MB flash and 8 MB PSRAM. Verify both during bring-up. |
+| Toolchain | VS Code with [Arduino Maker Workshop](https://github.com/thelastoutpostworkshop/arduino-maker-workshop) and the Arduino ESP32 core. Use the repository root as the sketch folder. |
+| Sketch | `JC4827W543-traffic-jam.ino` at the root. Organize C++, headers, and preprocessed assembly files beneath `src/` following the [Arduino sketch specification](https://docs.arduino.cc/arduino-cli/sketch-specification/). |
+| Profiles | Create play and automated-test configurations with the same board options, core, and library versions. Save the verified build profiles in `sketch.yaml`. |
+| Local connection | The current Windows port is `COM8`. Discover the port again through the extension before uploading or capturing logs. |
+
+Start with the [Guition specification](https://www.guition.com/icms/upload/fb081940d6fc11f09850077a33e1404f/FTPData/UEditor/file/2026121/1768961095791/JC4827W543%20Specifications-EN.pdf#page=3), [capacitive board configuration](https://devices.esphome.io/devices/guition-jc4827543c/), and [speaker and display pin reference](https://github.com/78/xiaozhi-esp32/blob/main/main/boards/guition/jc4827w543/README.md). Check the actual revision against the NV3041A QSPI display, GT911 touch controller, and NS4168 amplifier on the P7 speaker output before fixing the pin assignments.
+
+## Engine design
+
+**Hand-written Xtensa LX7 assembly is part of the first playable version.** The game build must execute the assembly routines for the critical simulation work. Keep equivalent C++ implementations in the test build for comparison.
+
+| Component | Responsibilities |
+| --- | --- |
+| `src/asm/vehicles.S` | Update speed, braking, following gaps, stop-line limits, and fixed-point lane distances in batches. |
+| `src/asm/junctions.S` | Test movement conflicts, lane capacity, and reservations. Resolve competing requests in a deterministic order. |
+| `src/asm/sprites.S` | Copy RGB565 spans, restore changed regions, and draw masked vehicle sprites. Support clipped edges and odd widths. |
+| Arduino C++ | Initialize peripherals, load city data, collect touch events, schedule signal phases, select routes, update scores, drive menus, and queue sound. |
+
+Use preallocated storage and fixed steps. Read the current traffic state, resolve requests, then commit each vehicle once per tick. Keep frequently accessed arrays and DMA staging buffers in internal SRAM. Pass contiguous arrays and counts to assembly through C-compatible functions. Verify shared structure offsets at compile time and follow the Xtensa calling convention.
+
+Start with **20 simulation ticks per second and 30 frames per second** as targets to check on the board. A full RGB565 frame is 261,120 bytes. Sending 30 complete frames per second takes 7.83 MB/s before bus overhead. Compare merged partial updates with full-frame transfers on the same replay. Measure simulation, drawing, display transfer, and touch latency separately. Evaluate the [ESP32-S3 vector instructions](https://www.espressif.com/products/socs/esp32-s3) for the busiest loops.
+
+## Milestones
+
+- [ ] **1. Verify the board and visual design.** Build through Arduino Maker Workshop. Show the native Midtown concept, inspect colors and type, check all nine touch areas, play a soft cue, and capture a startup report.
+- [ ] **2. Play one intersection.** Implement the vehicle and junction assembly routines. Replay simulated touches through the normal input path. Pass queue, signal, and assembly comparison tests.
+- [ ] **3. Connect nine intersections.** Add the Midtown road network, assembly sprite drawing, turn paths, and downstream queues. Demonstrate a coordinated green wave across three lights.
+- [ ] **4. Finish a round.** Add rising demand, flow, scoring, audio, pause, gridlock, results, and retry. Confirm identical results for the same seed and touches.
+- [ ] **5. Test peak traffic.** Run the [on-board test plan](docs/testing.md) via Arduino Maker Workshop MCP. Review timing, memory, sound, and errors. Verify the play build with physical touch.
+- [ ] **6. Add another city.** Load a second layout from city data and give it a distinct traffic problem. Start with a Montreal-inspired bridge bottleneck and construction detour.
+
+## Later cities and modes
+
+Try Paris-inspired roundabouts, left-hand traffic in London, and cycle crossings in Amsterdam. Keep lanes, allowed turns, arrival patterns, and art in each city's data so the engine can support them all.
+
+Progress from manual lights to adjustable timers, synchronized signals, vehicle sensors, and conditional rules. Expand survival play into a career, sandbox, daily challenges, and crisis scenarios with emergency vehicles or closures. Explore a congestion heatmap, day and night lighting, and weather after measuring the available frame budget.

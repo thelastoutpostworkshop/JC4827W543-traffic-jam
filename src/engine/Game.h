@@ -15,7 +15,7 @@ struct CarView {
 // A live dispatch replaces the district label. Each waypoint is a light
 // the player can control. Its incoming lane tells which axis needs green.
 struct Response {
-    int8_t block;               // -1 when open, otherwise row*2 + west/east half.
+    int8_t block;               // -1 when open, grid block or Paris inbound boulevard.
     uint8_t kind, seconds, proximity; // 0 inactive, 1 ambulance, 2 fire, 3 police.
     uint8_t result;             // 1 on time, 2 expired (brief HUD feedback).
     uint8_t remaining, lights[3], directions[3];
@@ -28,10 +28,11 @@ struct Frame {
     Response response;
     CarView cars[128];
     int count;
-    // Row-major. 0/1 horizontal/vertical green, 2/3 amber, 4 all red.
+    // Grid row-major or Paris west then east. 0/1 horizontal/vertical green, 2/3 amber, 4 all red.
     uint8_t signals[9];
     uint8_t hidden[12]; // Waiting beyond a map edge or behind the status bar.
-    uint32_t tick, trips, waiting, leftTurns, rightTurns;
+    uint32_t tick, trips, waiting;
+    uint32_t leftTurns, rightTurns; // Paris reports ring entries and exits here.
     int flow, score, countdown;
     uint32_t pending, longestWait, roundFlow;  // Seconds stopped, whole-round moving percentage.
     bool over, overloaded;

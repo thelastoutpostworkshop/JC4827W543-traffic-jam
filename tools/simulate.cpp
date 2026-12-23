@@ -1,8 +1,10 @@
-// Desktop strategy sweep. Build with -DTJ_TEST=1, Game.cpp, Routes.cpp and Turn.cpp.
+// Desktop strategy sweep. Build with -DTJ_TEST=1, the engine and assembly reference sources.
 // These portable stand-ins exercise C++ game rules only. The device replay
 // independently verifies the assembly kernels and runs the same driver.
 #include "../src/testing/Driver.h"
 #include "../src/asm/Turn.h"
+#include "../src/asm/Orbit.h"
+#include "../src/engine/Session.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -33,13 +35,15 @@ extern "C" void tj_turn(TurnPoint* out,const TurnPoint* a,uint32_t phase) {
 int main(int argc,char**argv) {
     int seeds=argc>1?atoi(argv[1]):16;
     if (seeds<=0 || seeds>10000) return 2;
+    if (!orbitTest()) { fputs("Orbit interpolation failed\n",stderr); return 3; }
+    if (!parisTest()) { fputs("Paris routing failed\n",stderr); return 3; }
     if (!trafficSelfTest() || !turnTrafficTest() || !rushTest() ||
         !responseTest() || !incidentRouteTest() || !gridlockTest() || !detourTest() || !routesSelfTest() || !waveTest()) return 3;
     puts("city,seed,policy,ticks,trips,score,waiting,taps,peak,peakMoving,calls,rescues,diversions");
-    for (int city=0;city<2;city++)
+    for (int city=0;city<CityCount;city++)
     for (int s=0;s<seeds;s++) for (int p=0;p<4;++p) {
         uint32_t seed=4827543u+s;
-        Game g;
+        Session g;
         g.reset(seed,City(city));
         Frame f{};
         TouchFilter touch;
@@ -47,9 +51,9 @@ int main(int argc,char**argv) {
         int taps=0,peak=0,moving=0;
         for (int t=0;t<7200;++t) {
             g.snapshot(f);
-            int j=driver.choose(Policy(p),f);
+            int j=driver.choose(Policy(p),f,City(city));
             if (j>=0 && touch.pressed(true)) {
-                if (g.tap(junction(junctionCenter(j)))) ++taps;
+                if (g.tap(junction(junctionCenter(j,City(city)),City(city)))) ++taps;
                 touch.pressed(false);
             }
             if (f.over) break;

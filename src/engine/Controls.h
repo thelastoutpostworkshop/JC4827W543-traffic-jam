@@ -37,12 +37,16 @@ struct Command {
     }
 };
 
-inline int junction(Point p) {
-    for (int r = 0; r < 3; ++r)
-        for (int c = 0; c < 3; ++c) {
-            int x = p.x - (77 + c * 141), y = p.y - (66 + r * 84);
-            if (x >= -24 && x < 24 && y >= -24 && y < 24) return 3 * r + c;
-        }
+inline Point junctionCenter(int j,City city=City::Midtown) {
+    if (city==City::Paris) return {int16_t(108+264*(j/3)),int16_t(66+84*(j%3))};
+    return {int16_t(77+141*(j%3)),int16_t(66+84*(j/3))};
+}
+inline int junction(Point p,City city=City::Midtown) {
+    for (int j=0;j<lightCount(city);++j) {
+        const Point at=junctionCenter(j,city);
+        const int x=p.x-at.x, y=p.y-at.y;
+        if (x>=-24 && x<24 && y>=-24 && y<24) return j;
+    }
     return -1;
 }
 

@@ -72,12 +72,13 @@ constexpr Sound Sounds[] = {
 constexpr int SoundCount=sizeof(Sounds)/sizeof(Sounds[0]);
 i2s_chan_handle_t speaker = nullptr;
 TaskHandle_t player = nullptr;
-// Only the presentation task writes these controls. Publish all three as a
+// Only the presentation task writes these controls. Publish them as a
 // single word so the audio task cannot see a new vehicle with the old range.
-uint8_t level=1, vehicle=0, distanceGain=0;
+uint8_t level=1, vehicle=0, distanceGain=0, rainfall=0;
 std::atomic<uint32_t> parameters{1};
 void publishAudio() {
-  parameters.store(level | (uint32_t(vehicle)<<8) | (uint32_t(distanceGain)<<16));
+  parameters.store(level | (uint32_t(vehicle)<<8) | (uint32_t(distanceGain)<<16) |
+                   (uint32_t(rainfall)<<24));
   if (player) xTaskNotify(player,1u,eSetBits);
 }
 
@@ -155,6 +156,45 @@ struct SirenVoice {
   }
 };
 
+// Slow and fast one-pole filters shape the steady wash. Sparse, short
+// resonances over it give individual drops different sizes and pitches.
+// All filter and oscillator state persists across 5 ms audio blocks.
+constexpr int RainMax=60; // 1/256 of the selected cue amplitude
+// Each cue attacks over its first block while rain fades to 1/10 level.
+static_assert(Amplitude[MaxVolume]*(256+SirenMax+RainMax/10)/256+2 < INT16_MAX);
+struct RainVoice {
+  uint32_t noise=0x3e4711abu, phase=0, step=0;
+  int fast=0,slow=0,drop=0,until=0,gain=0;
+
+  void mix(int16_t* samples,uint8_t rain,int peak,bool foreground,bool siren) {
+    if (!peak) { gain=0; return; }
+    if (!rain && !gain) return;
+    const int target=peak*rain*RainMax/(32*256)/(foreground ? 10 : siren ? 2 : 1);
+    int amplitude=gain*65536+32768;
+    const int slope=(target-gain)*65536/(Block-1);
+    for (int i=0;i<Block;++i) {
+      noise=noise*1664525u+1013904223u;
+      fast+=(int(noise>>16)-32768-fast)>>1;
+      slow+=(fast-slow)>>4;
+      if (!until) {
+        until=576+int(noise&1023)+(32-rain)*36;
+        phase=0;
+        step=0x03000000u+((noise&0x7fe00u)<<9);
+        drop=4608+int(noise>>19);
+      }
+      --until;
+      const int splash=(sine256[phase>>24]+fast)>>1;
+      phase+=step;
+      const int wet=((fast-slow)>>2)+((splash*drop)>>15);
+      drop-=(drop+255)>>8;
+      const int sample=samples[2*i]+((wet*(amplitude>>16)+16384)>>15);
+      samples[2*i]=samples[2*i+1]=int16_t(sample);
+      amplitude+=slope;
+    }
+    gain=target;
+  }
+};
+
 // Notification bit 0 wakes sleeping audio for parameter changes. Remaining
 // bits retain coincident events, for example a crash followed by dispatch.
 // An ending cancels stale cues and an alert takes precedence over a tap.
@@ -172,23 +212,26 @@ uint8_t takeCue(uint32_t& pending) {
 void playSounds(void *) {
   int16_t samples[Block*2];
   SirenVoice voice;
+  RainVoice rain;
   const Sound* sound=nullptr;
   uint32_t pending=0;
   int block=0, peak=0;
-  uint8_t kind=0, proximity=0;
+  uint8_t kind=0, proximity=0, wet=0;
   for (;;) {
-    const bool busy=sound || pending || kind || voice.gain;
+    const bool busy=sound || pending || kind || voice.gain || wet || rain.gain;
     uint32_t events;
     if (xTaskNotifyWait(0,UINT32_MAX,&events,busy ? 0 : portMAX_DELAY)) {
       const uint32_t params=parameters.load();
       peak=Amplitude[params&0xff];
       kind=(params>>8)&0xff;
-      proximity=params>>16;
+      proximity=(params>>16)&0xff;
+      wet=params>>24;
       pending|=events&~1u;
       if (!peak) {
         sound=nullptr;
-        pending=kind=0;
+        pending=kind=wet=0;
         voice={};
+        rain.gain=0;
         continue;
       }
     }
@@ -197,7 +240,7 @@ void playSounds(void *) {
       if (id) sound=&Sounds[id-1];
       block=0;
     }
-    if (!sound && !kind && !voice.gain) continue;
+    if (!sound && !kind && !voice.gain && !wet && !rain.gain) continue;
     const bool foreground=sound!=nullptr;
     if (sound) {
       const int note=block/sound->blocksPerNote;
@@ -210,12 +253,14 @@ void playSounds(void *) {
       memset(samples,0,sizeof(samples));
     }
     voice.mix(samples,kind,proximity,peak,foreground);
+    rain.mix(samples,wet,peak,foreground,voice.gain!=0);
     size_t sent=0;
     if (i2s_channel_write(speaker,samples,sizeof(samples),&sent,50)!=ESP_OK ||
         sent!=sizeof(samples)) {
       sound=nullptr;
-      pending=kind=0;
+      pending=kind=wet=0;
       voice={};
+      rain.gain=0;
     }
   }
 }
@@ -345,10 +390,12 @@ void cue(uint8_t id) {
     xTaskNotify(player,1u<<id,eSetBits);
 }
 
-void siren(uint8_t kind,uint8_t proximity) {
+void siren(uint8_t kind,uint8_t proximity,uint8_t rain) {
   if (kind>3) kind=0;
   if (!kind) proximity=0;
-  if (kind==vehicle && proximity==distanceGain) return;
+  if (rain>32) rain=32;
+  if (kind==vehicle && proximity==distanceGain && rain==rainfall) return;
+  rainfall=rain;
   vehicle=kind;
   distanceGain=proximity;
   if (level) publishAudio();
@@ -417,6 +464,61 @@ bool sirenKernelTest() {
     if (phase!=end) return false;
   }
   return true;
+}
+
+bool rainTest() {
+  constexpr int peak=Amplitude[MaxVolume];
+  int16_t samples[Block*2];
+  unsigned previous=0;
+  RainVoice rain;
+  for (int intensity=0;intensity<=32;intensity+=8) {
+    rain={};
+    unsigned energy=0;
+    uint32_t last=0;
+    for (int b=0;b<16;++b) {
+      memset(samples,0,sizeof(samples));
+      rain.mix(samples,intensity,peak,false,false);
+      if (!b && samples[0]) return false;
+      uint32_t hash=0;
+      for (int i=0;i<Block;++i) {
+        const int a=abs(int(samples[2*i]));
+        if (samples[2*i]!=samples[2*i+1] || a>peak*RainMax/256) return false;
+        energy+=a;
+        hash=hash*33u+uint16_t(samples[2*i]);
+      }
+      if (intensity && b && hash==last) return false;
+      last=hash;
+    }
+    if (intensity ? energy<=previous : energy!=0) return false;
+    previous=energy;
+  }
+  const int full=rain.gain;
+  SirenVoice siren;
+  siren.age=32;
+  int loudest=0;
+  const auto& tap=Sounds[0];
+  for (int b=-1;b<tap.blocksPerNote;++b) {
+    memset(samples,0,sizeof(samples));
+    if (b>=0) renderBlock(samples,tap,0,b*Block,peak);
+    siren.mix(samples,1,255,peak,b>=0);
+    rain.mix(samples,32,peak,b>=0,true);
+    if (rain.gain!=(b<0 ? full/2 : full/10)) return false;
+    for (int i=0;i<Block;++i) {
+      if (samples[2*i]!=samples[2*i+1]) return false;
+      const int a=abs(int(samples[2*i]));
+      if (a>loudest) loudest=a;
+    }
+  }
+  memset(samples,0,sizeof(samples));
+  rain.mix(samples,0,peak,false,false);
+  if (rain.gain || samples[2*Block-2]) return false;
+  rain.mix(samples,32,peak,false,false);
+  memset(samples,0,sizeof(samples));
+  rain.mix(samples,32,0,false,false);
+  if (rain.gain) return false;
+  for (auto sample:samples) if (sample) return false;
+  Serial.printf("RAIN gain=%d mixed_peak=%d mute=0 release=0\n",full,loudest);
+  return loudest>=peak/2 && loudest<INT16_MAX;
 }
 
 bool effectsTest() {

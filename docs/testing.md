@@ -4,13 +4,17 @@ The `midtown-test` profile runs the production traffic engine and renderer. It i
 
 ## Current replay
 
-Each cycle contains 52 checks. It runs fast-forward simulations first, then about 19 seconds of timed input, peak traffic, city selection and emergency dispatch. A run is complete when `BEGIN` and `END` share the same run ID and all 52 named results are present. A case counts as passed only if it reports `PASS`.
+Each cycle contains 63 checks. It runs fast-forward simulations first, then about 25 seconds of timed input, peak traffic, city selection and emergency dispatch. A run is complete when `BEGIN` and `END` share the same run ID and all 63 named results are present. A case counts as passed only if it reports `PASS`.
 
 | Checks | Coverage |
 | --- | --- |
+| `orbit` | Verify all 65,536 angles and high-bit wrapping against the portable interpolation. Check the four compass points, radius tolerance and destination guards. |
+| `paris-routes` | Drive all 30 pairs of distinct radial entrances and exits. Bound frame-to-frame displacement, test a conflicting merge and deny entry when an exit is full. |
+| `paris-selected`, `paris-drive`, `paris-calls`, `paris-repeat`, `paris-best` | Open the third card and run the four policies. Compare the repeated rescue count, detours, score, trips and duration. Confirm city records remain separate after a Paris retry. |
+| `paris-island`, `paris-lights`, `paris-dispatch`, `paris-live` | Ignore a tap on the Arc, switch all six lights, wait for a safe two-light dispatch and check the live timer and ring turns. |
 | `siren-kernel`, `effects` | Compare the Xtensa mixer with a C++ reference. Check the three siren patterns, near and far gain, release to silence, stereo agreement and all five new cues mixed with a siren. |
 | `incident-routes` | Check 3,024 combinations of closures, approaches and exits. Preserve destinations, avoid the closed block and forbid U-turns. Forty combinations require a wait. |
-| `response` | Reach all six sites in both cities. Check crossings on green, waiting on red, one bonus per success, the timeout, delayed reopening and detours for new and existing drivers. |
+| `response` | Reach all six sites in both grid cities. Check crossings on green, waiting on red, one bonus per success, the timeout, delayed reopening and detours for new and existing drivers. |
 | `midtown-calls`, `port-calls` | Compare calls, on-time responses and detours across repeated rounds in each district. |
 | `dispatch-live`, `dispatch-pause`, `dispatch-resume`, `dispatch-reset` | Wait for a safe dispatch in Montréal. Pause during the call, check that the timer freezes, resume for two seconds and restart with no active closure. |
 | `assembly` | Compare Xtensa movement, reservations, copies and masked pixel rows with C++ results, including guards and alignment changes. |
@@ -31,31 +35,31 @@ Each cycle contains 52 checks. It runs fast-forward simulations first, then abou
 | `audio-range` | Synthesize all six notes from the three cues at levels 0–10. Verify silent mute, rising peaks, matching channels and a zero-valued start and end. This uses the playback sample generator without sending sound to the speaker. |
 | `paused`, `sound-level`, `resume`, `invariants`, `restart` | Check clock suspension, volume selection, resumed motion, spacing, path ownership and reset. |
 
-The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 52 checks.
+The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 63 checks.
 
 ### Verify a saved capture
 
-Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete `response-2` run from suite 9 with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects duplicate cases. It does not open a port or send anything to the device.
+Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete `paris-1` run from suite 10 with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects duplicate cases. It does not open a port or send anything to the device.
 
 ## Reproduce a desktop sweep
 
 Use a C++17 compiler. These commands run from the repository root. On Windows use the corresponding executable names with the `.exe` suffix.
 
 ```sh
-c++ -std=c++17 -O2 -DTJ_TEST=1 tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp -o simulate
+c++ -std=c++17 -O2 -DTJ_TEST=1 tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp src/engine/Paris.cpp src/asm/Orbit.cpp -o simulate
 ./simulate 512 > sweep.csv
 
-c++ -std=c++17 -O2 -DTJ_TEST=1 -DTJ_RENDER=1 -Itools/desktop tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp src/graphics/Renderer.cpp -o display-test
+c++ -std=c++17 -O2 -DTJ_TEST=1 -DTJ_RENDER=1 -Itools/desktop tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp src/engine/Paris.cpp src/asm/Orbit.cpp src/graphics/Renderer.cpp -o display-test
 ./display-test
 ```
 
-The first command uses the production simulation with portable stand-ins for the Xtensa kernels. A seed starts at 4827543 and increments for each pattern. Each policy gets the same arrivals and may press at most one light per second. Policy 0 touches once and waits. Policy 1 sets the avenues east–west. Policy 2 rotates through all nine junctions. Policy 3 opens the remaining marked junctions for an emergency vehicle and keeps them green until it enters each one. It uses car positions, brake lights and queue badges to choose among the other lights. Each round ends naturally or stops at six minutes. The engine checks lane gaps, route legality and intersection ownership every tick.
+The first command uses the production simulation with portable stand-ins for the Xtensa kernels. A seed starts at 4827543 and increments for each pattern. Each policy gets the same arrivals and may press at most one light per second. Policy 0 touches once and waits. Policy 1 gives the main avenues or Paris boulevards a permanent green. Policy 2 rotates through every junction in order. Policy 3 gives priority to the marked responder route. In Paris it changes the next light within 132 pixels of the responder to avoid holding an exit green throughout the drive. It uses car positions, brake lights and queue badges to choose among the other lights. Each round ends naturally or stops at six minutes. The engine checks lane gaps, route legality and intersection ownership every tick.
 
 For the display check, the desktop adapter replaces the memory allocator and draws the real RGB565 artwork. It reconstructs a separate LCD using only the tiles flagged for transfer, then compares every pixel against the composed frame. Run with `--export` in an empty working directory to write raw 480 × 272 RGB565 frames as `.bin` files. The repository previews come from this renderer.
 
 ### Strategy comparison with incidents
 
-The 512 arrival patterns per city produced 4,096 rounds and 11,032,248 ticks. Every tick passed the engine checks. The drivers encountered 10,767 calls, reached 4,586 on time and made 65,072 detours. The desktop display test passed 1,718 frame comparisons. The table shows means per round.
+The 512 arrival patterns per city produced 6,144 rounds and 18,785,416 ticks. Every tick passed the engine checks. The drivers encountered 17,703 calls, reached 8,825 on time and made 86,232 detours. The desktop display test passed 2,726 frame comparisons. The table shows means per round.
 
 | City | Strategy | Seconds | Trips | On time | Calls | Score |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -67,8 +71,20 @@ The 512 arrival patterns per city produced 4,096 rounds and 11,032,248 ticks. Ev
 | Montréal | East–west | 77 | 7 | 0.00 | 1.98 | 0 |
 | Montréal | Rotation | 178 | 132 | 1.46 | 3.54 | 7,706 |
 | Montréal | Adaptive | 191 | 152 | 3.17 | 3.81 | 10,617 |
+| Paris | One tap | 80 | 12 | 0.51 | 1.74 | 0 |
+| Paris | Boulevards | 146 | 93 | 2.83 | 3.01 | 5,193 |
+| Paris | Rotation | 266 | 308 | 2.07 | 4.29 | 24,566 |
+| Paris | Adaptive | 266 | 309 | 2.87 | 4.52 | 25,111 |
 
-The adaptive driver outscored rotation in 442 of 512 Midtown patterns and 487 of 512 Montréal patterns. The number of calls varies because the round length and the availability of an empty block depend on traffic.
+The adaptive driver outscored rotation in 442 of 512 Midtown patterns, 487 of 512 Montréal patterns and 310 of 512 Paris patterns. The number of calls varies because the round length and the availability of a clear crash site depend on traffic. Two desktop sweeps produced identical rows. Paris accounted for 7,753,168 ticks, 6,936 calls, 4,239 on-time responses and 21,160 diversions.
+
+## Paris 1 on the JC4827W543C
+
+On COM8, the first capture began partway through the tests and the checker rejected the incomplete run. A 55-second capture from reset recorded a complete suite 10 run. All 63 checks passed, including full-angle verification of the orbit routine, all 30 pairs of distinct entrances and exits and scripted touches at all six lights. A tap on the central island left the clock stopped. The ambulance dispatched at tick 200 and its countdown reached 28 seconds at tick 245.
+
+The accelerated replay on seed 4827543 scored 26,340 twice in Paris. Both rounds lasted 5,435 ticks with 314 trips, three of five calls answered on time and 18 diversions. Free heap was 233,036 bytes before and after the 15 accelerated rounds. The first capture included four running Paris reports at 29.7, 30.0, 29.9 and 30.0 frames per second with 12–23 cars. These samples cover a short section of the muted test replay.
+
+The play build used 2,422,332 of 3,145,728 application bytes and 53,720 of 327,680 bytes of static RAM. Runtime allocations are separate. The linker map included `tj_orbit`, `tj_step`, `tj_reserve`, `tj_copy`, `tj_sprite`, `tj_siren` and `tj_turn`. The test driver and scalar benchmark were absent. After the verified upload, the board reported `Paris 1` and `test=0`. The GT911 responded at `0x5D`, I²S initialized at 48 kHz and the game entered `TITLE` at tick zero.
 
 ## Response 2 on the JC4827W543C
 
@@ -130,7 +146,7 @@ These are arithmetic means of the once-per-second reports with a nonzero simulat
 
 - Start with `list_connected_sketches`. Match the absolute Traffic Jam sketch path. Use `get_project_context` and `list_ports` to confirm the test profile and the attached device. The expected local port is `COM8`.
 - Use `compile_sketch` and check the result. Upload with `upload_sketch` only after a successful current build for the same sketch and profile. Rediscover the port if Windows re-enumerates it.
-- Use `capture_serial_output` with the discovered port, 115200 baud, 60,000 ms, and a 65,536-byte limit for the smoke suite. Print complete newline-terminated records. Opening the port can restart a board. Review the transcript and stop reason after capture completes.
+- Use `capture_serial_output` with the discovered port, 115200 baud, 60,000 ms, and a 65,536-byte limit for the smoke suite. If a run straddles both capture boundaries, use `reset_and_capture_serial` once on the native USB Serial/JTAG port to start recording before boot. Print complete newline-terminated records. Opening the port can restart a board. Review the transcript and stop reason after capture completes.
 - Emit a build ID, suite version, seed, and run number. Log `BEGIN`, one `CASE` per scenario, and `END` with expected, passed, and failed counts. The current progress report includes tick, active cars, total waiting vehicles, flow, trips, accepted taps, responder type, closed block, calls, on-time responses, frame rate, simulation time, drawing time, display time, heap, and PSRAM. Pending arrivals appear separately. Audio underrun instrumentation is still open.
 - Accept only a complete run for the intended build with all expected cases present and passing. Treat missing lines, an unexpected restart, or a truncated run as inconclusive. Capture a fresh full run. For a failure, retain the seed, tick, and first mismatch, fix the issue, and repeat the same case before the full suite.
 - Compare two complete runs for identical traffic state and score. Measure timings separately from the correctness run with the C++ reference disabled.
@@ -145,3 +161,4 @@ These checks require the actual display and speaker. They remain open after the 
 4. Finish a scored round. Compare the result with the record in the pause menu after a retry. Power cycle and check the city's record and volume again. Switch cities and confirm the records remain separate.
 5. During a call, follow the cyan arrows and confirm the next light is easy to identify. Pause and resume with the siren active. Check for a smooth cutoff, a frozen timer and an audible return at the saved volume. Listen for the impact, dispatch chirp and three distinct sirens as the round progresses.
 6. Finish one response in time and let another expire. Verify the 500-point bonus, the different outcome sounds and the delayed reopening after a missed deadline. Check the call totals on the results screen.
+7. In Paris, try all six lights, then tap the island. Check that the diagonal chevrons match each road and the central monument stays clear. Watch approaching cars yield and circle counterclockwise. Hold one exit red, release the queue and check that entrants start moving again. Follow the two cyan guides during an ambulance call.

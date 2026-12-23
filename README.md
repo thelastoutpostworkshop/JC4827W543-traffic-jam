@@ -2,7 +2,7 @@
 
 *Every second counts. Every light matters.*
 
-Pick a city and manage nine junctions on the JC4827W543C. Give drivers a clear route through the next block before you release the queue behind them.
+Pick a city and control its traffic lights on the JC4827W543C. Give drivers a clear route through the next block before you release the queue behind them.
 
 ![Traffic Jam city selection screen rendered from the firmware](docs/cities.png)
 
@@ -10,6 +10,7 @@ Pick a city and manage nine junctions on the JC4827W543C. Give drivers a clear r
 | --- | --- | ---: | ---: |
 | Midtown | Three bridges carry the New York rush hour. Coordinate adjacent greens to clear each avenue. | 8,000 | 18,000 |
 | Montréal | Work crews have closed both outer bridges. Keep the middle crossing open long enough for traffic diverting from the side streets. | 5,000 | 10,000 |
+| Paris | Meter six boulevards feeding the roundabout at the Arc de Triomphe. Keep the exits clear for cars already on the circle. | 12,000 | 24,000 |
 
 Each city has its own best score. Completed rounds below silver earn bronze. The first tap on a city opens its map. Tap a junction to start the clock.
 
@@ -24,17 +25,31 @@ Each city has its own best score. Completed rounds below silver earn bronze. The
 - Amber badges beside entrances count vehicles waiting off-screen or hidden by the top bar. A **Gridlock** warning means traffic has stopped clearing. An **Overload** warning means at least 64 vehicles are waiting. Get cars through the junctions and bring the backlog below 64 before the countdown expires.
 - Tap pause in the upper right to adjust sound, return to Cities, restart, or resume. Returning to Cities discards the current round. A retry starts with the same arrival schedule. The best score from completed rounds is saved on the board and appears on the pause and results screens.
 
+### Paris
+
+![Traffic circulating around the Arc de Triomphe in Paris](docs/paris.png)
+
+Tap any of the **six lights** to start. Each light switches between a boulevard leading to the Arc and a north–south street. The slanted chevrons match the direction of the diagonal roads.
+
+- **Open the exit first.** If you see a queue between the circle and a light, give that boulevard a green. This makes room for new arrivals bound for the same exit.
+- Watch the yield markings. Drivers wait for a gap, travel counterclockwise and blink right before leaving. The circle has no traffic light.
+- Give the two north–south streets a continuous green long enough for a queue to pass all three lights. Then check the exits again.
+
 ### Emergency calls
 
 ![An ambulance responding to a blocked street in Midtown](docs/dispatch.png)
 
-The first call can arrive ten seconds into a round. Look for a striped crash site and a vehicle with flashing lights. The city label becomes a **30-second countdown**. An ambulance, fire truck or police cruiser needs your help to reach the marked street.
+The first call can arrive ten seconds into a round. Look for a yellow warning triangle and a vehicle with flashing lights. The city label becomes a **30-second countdown**. An ambulance, fire truck or police cruiser needs your help to reach the marked street.
 
-- Follow the cyan arrows. The flashing brackets show the next light. An arrow pointing up or down needs a north–south green. A sideways arrow needs an east–west green.
+- Follow the cyan arrows. The flashing brackets show the next light. An arrow pointing up or down needs a north–south green. Sideways and diagonal arrows need a boulevard green.
 - Clear the traffic ahead. A responder gets first choice of a free path on green but still waits behind other cars, at red lights and when the receiving lane is full.
-- Get the unit through the third marked junction in time to earn **500 bonus points** and reopen the road. If time runs out, a relief crew reopens the road eight seconds later. The responder continues to its normal exit.
+- Get the unit through the last marked junction in time to earn **500 bonus points** and reopen the road. If time runs out, a relief crew reopens the road eight seconds later. The responder continues to its normal exit.
 
-The crash closes both directions of one block. Drivers take a detour to their original destination or wait if no legal path exists. The game waits for an unoccupied block and a safe entry gap before starting the next incident. Calls are at least 48 seconds apart. Pausing stops the countdown.
+In Midtown and Montréal, three lights lead to the scene. A crash closes both directions of one block. Drivers take a detour to their original destination or wait if no legal path exists.
+
+In Paris, a crash closes the inbound lane of a boulevard. New drivers use a neighboring entrance and keep their destination. Follow the two marked lights to guide the responder onto the circle and out toward the scene. It yields to circulating traffic just like any other vehicle.
+
+The game waits for a clear crash site and a safe entry gap before starting the next incident. Calls are at least 48 seconds apart. Pausing stops the countdown.
 
 The impact and radio chirp announce the call. Each vehicle has its own siren, louder near the center of the map. Separate short cues signal success, a missed deadline and road reopening. Every effect follows the pause menu volume, including Off.
 
@@ -62,7 +77,7 @@ Each car has one of 12 exits. The [route planner](src/engine/Routes.cpp) picks a
 
 Arrivals build over four minutes. From 01:00 to 03:00 more vehicles head east toward the bridges. Clear the approaches from the river back toward the west. Keep an eye on the side streets where turning traffic can back up.
 
-See the [development plan](PLAN.md) for the architecture and future cities. The two maps share junction locations. The [district data](src/cities/District.h) controls the open bridges, initial lights, demand timing, medal thresholds and record keys. Montréal has ten active entrances and ten exits.
+See the [development plan](PLAN.md) for the architecture and future cities. Midtown and Montréal share junction locations. Paris uses its own [roundabout model](src/engine/Paris.cpp). The [district data](src/cities/District.h) controls the open bridges, initial lights, demand timing, medal thresholds and record keys. Montréal has ten active entrances and ten exits.
 
 ## Build on the JC4827W543C
 
@@ -70,15 +85,15 @@ Use the capacitive-touch display with 4 MB flash and 8 MB OPI PSRAM. Open this f
 
 | Profile | Purpose |
 | --- | --- |
-| `midtown` | Play either city with the GT911 touchscreen and optional speaker. |
-| `midtown-test` | Repeat the automated tests for both cities with scripted touches and report results over serial. Flash `midtown` again to play. |
+| `midtown` | Play all three cities with the GT911 touchscreen and optional speaker. |
+| `midtown-test` | Repeat the automated tests for all three cities with scripted touches and report results over serial. Flash `midtown` again to play. |
 
 The profiles pin Arduino ESP32 3.3.12, GFX Library for Arduino 1.7.0, and TAMC_GT911 1.0.2. The project targets the ESP32-S3 Xtensa instruction set.
 
 ## Inside the game
 
-Core 0 runs the traffic simulation at 20 Hz. Core 1 collects input, renders the latest traffic snapshots, and transfers the result to the display. The [assembly routines](src/asm/TrafficKernels.S) advance vehicles, reserve intersection paths, restore RGB565 spans, draw masked sprites and mix the siren into the stereo output. The [assembly turn routine](src/asm/Turn.S) interpolates a quarter-circle lookup table for each turning car. The renderer selects one of 32 orientations and draws its active lamps. C++ manages game rules, timing, devices, and the [on-board tests](docs/testing.md).
+Core 0 runs the traffic simulation at 20 Hz. Core 1 collects input, renders the latest traffic snapshots, and transfers the result to the display. The [assembly routines](src/asm/TrafficKernels.S) advance vehicles, reserve intersection paths, restore RGB565 spans, draw masked sprites and mix the siren into the stereo output. The [assembly turn routine](src/asm/Turn.S) interpolates a quarter-circle lookup table for each turning car. The [orbit routine](src/asm/Orbit.S) calculates a position anywhere around the Paris roundabout using a fixed-point angle. The renderer selects one of 32 orientations and draws its active lamps. C++ manages game rules, timing, devices, and the [on-board tests](docs/testing.md).
 
-The [artwork generator](tools/paint.js) draws scenery, vehicles, signals, and menus at four times the display resolution and exports RGB565 artwork to `src/graphics/Art.h`. The [menu illustrations](tools/menus.js), [Montréal scenery](tools/montreal.js) and [emergency vehicles and crash sites](tools/response.js) are drawn by the same generator. The header is checked in. Regeneration requires Node.js, the `sharp` package, and Segoe UI or a compatible font. Run `node tools/paint.js` from the repository root after changing the artwork.
+The [artwork generator](tools/paint.js) draws scenery, vehicles, signals, and menus at four times the display resolution and exports RGB565 artwork to `src/graphics/Art.h`. The [menu illustrations](tools/menus.js), [Montréal scenery](tools/montreal.js), [Paris landmarks](tools/paris.js), [diagonal signals](tools/paris-signals.js) and [emergency vehicles and crash sites](tools/response.js) are drawn by the same generator. The header is checked in. Regeneration requires Node.js, the `sharp` package, and Segoe UI or a compatible font. Run `node tools/paint.js` from the repository root after changing the artwork.
 
 [View the original design illustration](docs/midtown-detail.png)

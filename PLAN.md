@@ -31,11 +31,19 @@ For example, two full blocks separate an avenue from the river. Opening the upst
 
 ### Emergency response
 
-A crash can close one of six interior blocks in either city. The first call becomes eligible at ten seconds. Choose a clear block and a safe entry for the responder, checking again a second later if needed. Allow at least 48 seconds between dispatches. Alternate among ambulances, fire trucks and police cruisers.
+In Midtown and Montréal a crash can close one of six interior blocks. The first call becomes eligible at ten seconds. Choose a clear block and a safe entry for the responder, checking again a second later if needed. Allow at least 48 seconds between dispatches. Alternate among ambulances, fire trucks and police cruisers.
 
 Mark the three required approaches with cyan arrows and highlight the next junction. Give the responder priority when reserving a free path on green. Keep normal queue spacing and respect the red signal and receiving lane capacity. Reopen the street as soon as the responder clears the third junction within 30 seconds. On a missed deadline, keep the closure for eight more seconds. Count responses and show the earned bonus on the results screen.
 
 Divert affected drivers to the same exit without U-turns. A replacement route can have up to seven legs. If a car cannot detour legally, it waits for the street to reopen.
+
+### Paris roundabout
+
+![The Paris roundabout during play](docs/paris.png)
+
+Six boulevards radiate from the Arc de Triomphe. A pair of north–south streets crosses the approaches at six player-controlled signals. A car bound for the circle must yield to circulating traffic. Each car reserves enough space at its intended exit before entering. This keeps the ring moving when a downstream light turns red.
+
+The [Paris engine](src/engine/Paris.cpp) places each car on an approach, a curved ramp, the counterclockwise circle or an exit. Short curved ramps join the boulevards to a circle with a 56-pixel radius. All circulating cars travel at the same speed, with a minimum separation of 24 pixels along the ring. A blocked inbound lane diverts arrivals to a neighboring boulevard. Responders travel through two marked signals and yield before merging.
 
 ### Speaker feedback
 
@@ -67,6 +75,7 @@ Start with the [Guition specification](https://www.guition.com/icms/upload/fb081
 | --- | --- |
 | `JC4827W543-traffic-jam.ino`, `sketch.yaml` | Start the Arduino application and define the play and automated-test profiles. |
 | [TrafficKernels.S](src/asm/TrafficKernels.S) | Step batches of vehicles, reserve paths through junctions, draw masked sprites, copy RGB565 spans and mix a wavetable siren with a gain ramp and saturation. |
+| [Orbit.S](src/asm/Orbit.S) | Convert a 16-bit angle to screen offsets by interpolating adjacent samples of a full circle. |
 | [Turn.S](src/asm/Turn.S) | Interpolate fixed-point positions on a quarter-circle for turning vehicles. |
 | `src/engine/` | C++ owns the simulation clock, game state, traffic light timing, route selection, incident scheduling, detours, demand, score and gridlock rules. |
 | `src/graphics/`, `src/cities/` | C++ loads city layouts and assets, prepares draw lists, and runs menus and the renderer. |
@@ -84,6 +93,7 @@ extern "C" {
                         int32_t available, uint32_t green);
     void tj_sprite(uint16_t* dst, const uint16_t* src, uint32_t pixels);
     void tj_copy(uint16_t* dst, const uint16_t* src, uint32_t pixels);
+    void tj_orbit(OrbitPoint* out, const OrbitPoint* table, uint32_t angle);
     void tj_turn(TurnPoint* out, const TurnPoint* samples, uint32_t phase);
     uint32_t tj_siren(int16_t* stereo, uint32_t frames, const int16_t* table256,
                       uint32_t phase, uint32_t increment, const int32_t* gain);
@@ -125,13 +135,13 @@ The [route planner](src/engine/Routes.cpp) chooses one of 12 destination lanes b
 
 A turn reserves its path and enough room to merge into the next block. Right turns reserve the near corner, straight vehicles reserve two quadrants, and left turns reserve the entire junction. A car already committed to a movement clears it before another direction receives green. The renderer uses 32 vehicle headings, flashing amber indicators, and rear brake lamps.
 
-Montréal is the second playable city. Its [district](src/cities/District.h) disables the outer two bridges in both directions. Westbound traffic can only enter at the middle span. The route planner directs eastbound detours onto the center street before crossing the river. The two cities use the same 3 × 3 junction coordinates. A city with roundabouts or left-hand traffic will require additional geometry and conflict rules.
+Montréal is the second playable city. Its [district](src/cities/District.h) disables the outer two bridges in both directions. Westbound traffic can only enter at the middle span. The route planner directs eastbound detours onto the center street before crossing the river. The two cities use the same 3 × 3 junction coordinates. Paris uses separate road geometry and merge rules.
 
-The title screen offers both districts. Compact transit buses, delivery trucks and taxis use the same 19-pixel spacing as cars. A ferry travels behind bridge decks. Fountain reflections and construction beacons use the same fixed simulation clock. Each city has its own record and medal thresholds. The results show whole-round flow and the longest continuous wait, including time outside the visible map.
+The title screen offers all three districts. The [session](src/engine/Session.h) holds one simulation at a time and reuses its storage when the player switches maps. Compact transit buses, delivery trucks and taxis use the same 19-pixel spacing as cars. A ferry travels behind bridge decks. Fountain reflections and construction beacons use the same fixed simulation clock. Each city has its own record and medal thresholds. The results show whole-round flow and the longest continuous wait, including time outside the visible map.
 
 An automated player compares four strategies on each city with a one-tap-per-second limit. The [desktop tests](docs/testing.md) reuse the traffic engine and renderer. The board runs real Xtensa kernels, compares them with reference results and measures cycle counts. Timing a kernel in isolation does not establish the fraction of the total frame spent in assembly.
 
-The [hardware test suite](docs/testing.md) covers routing, spacing, signal changes, seeded retries, emergency dispatch, detours, the countdown across pause and resume, terminal scoring, six assembly kernels, synthesized effects and a short 102-car queue test. Physical touch calibration and audio quality still need a hands-on check.
+The [hardware test suite](docs/testing.md) covers routing, spacing, signal changes, seeded retries, emergency dispatch, detours, the countdown across pause and resume, terminal scoring, seven assembly kernels, synthesized effects and a short 102-car queue test. Physical touch calibration and audio quality still need a hands-on check.
 
 ## Milestones
 
@@ -143,9 +153,10 @@ The [hardware test suite](docs/testing.md) covers routing, spacing, signal chang
 - [x] **6. Add another city.** Montréal uses a single bridge, two construction closures and traffic detours.
 - [x] **7. Compare strategies and polish both cities.** Run repeatable desktop and hardware tests, add vehicle varieties, animated scenery, illustrated navigation, medals and detailed results.
 - [x] **8. Manage incidents.** Dispatch three types of emergency vehicle, mark a path to the crash, route traffic around closures, score rescues and add distinct sirens and event sounds. Verify both cities through scripted touches and serial capture.
+- [x] **9. Add Paris.** Implement six signalized approaches, diagonal boulevards, a counterclockwise roundabout, responder routes, the Xtensa orbit routine and a third city record. Verify every origin and destination pair.
 
 ## Later cities and modes
 
-Try Paris-inspired roundabouts, left-hand traffic in London, and cycle crossings in Amsterdam. Keep lanes, allowed turns, arrival patterns, and art in each city's data so the engine can support them all.
+Try left-hand traffic in London and cycle crossings in Amsterdam. Keep lanes, allowed turns, arrival patterns, and art in each city's data so the engine can support them all.
 
 Progress from manual lights to adjustable timers, synchronized signals, vehicle sensors, and conditional rules. Expand survival play into a career, sandbox and daily challenges. Explore a congestion heatmap, day and night lighting, and weather after measuring the available frame budget.

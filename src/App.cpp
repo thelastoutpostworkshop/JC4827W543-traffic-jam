@@ -1,4 +1,5 @@
 #include "App.h"
+#include "testing/Driver.h"
 #include "asm/Turn.h"
 #include "engine/Controls.h"
 #include "graphics/Renderer.h"
@@ -68,15 +69,65 @@ void inject(bool down,int x,int y) {
     if(synthetic.pressed(down)) handle({int16_t(x),int16_t(y)});
 }
 void click(int x,int y) { inject(true,x,y); inject(false,x,y); }
+// Accelerated rounds use the live press filter and handler. Keep their frames
+// and sounds off the LCD, and yield regularly so the idle task can run.
+struct Result { uint32_t ticks, trips; int score; };
+Result drive(Policy policy) {
+    restart();
+    Driver driver;
+    uint32_t peak=0, maxStep=0;
+    for (int t=0;t<7200 && !state.frame.over;++t) {
+        const int j=driver.choose(policy,state.frame);
+        if (j>=0) {
+            const Point p=junctionCenter(j);
+            click(p.x,p.y);
+        }
+        if (state.mode!=Mode::Running) { state.healthy=false; break; }
+        const uint32_t start=micros();
+        game.step();
+        game.snapshot(state.frame);
+        const uint32_t dt=micros()-start;
+        if (dt>maxStep) maxStep=dt;
+        if (!game.valid()) {
+            Serial.printf("ERROR invalid traffic policy=%d tick=%u\n",int(policy),state.frame.tick);
+            state.healthy=false;
+            break;
+        }
+        if (state.frame.count>int(peak)) peak=state.frame.count;
+        if (!(t%128)) vTaskDelay(1);
+    }
+    const auto& f=state.frame;
+    Serial.printf("DRIVE policy=%d ticks=%u trips=%u score=%d taps=%u peak=%u max_us=%u\n",
+                  int(policy),f.tick,f.trips,f.score,state.taps,peak,maxStep);
+    return {f.tick,f.trips,f.score};
+}
+void strategies() {
+    const size_t before=ESP.getFreeHeap();
+    const auto idle=drive(Policy::Idle);
+    const auto mainRoad=drive(Policy::Arterial);
+    const auto rotation=drive(Policy::Rotation);
+    const auto smart=drive(Policy::Adaptive);
+    const auto replay=drive(Policy::Adaptive);
+    check("driver",state.healthy && idle.ticks && smart.trips>idle.trips);
+    check("balance",rotation.score>mainRoad.score && smart.score>mainRoad.score);
+    check("deterministic",smart.ticks==replay.ticks && smart.trips==replay.trips &&
+          smart.score==replay.score);
+    const size_t after=ESP.getFreeHeap();
+    Serial.printf("STRESS before=%u after=%u min=%u stack=%u\n",unsigned(before),
+                  unsigned(after),ESP.getMinFreeHeap(),unsigned(uxTaskGetStackHighWaterMark(nullptr)));
+    check("memory",after+256>=before && uxTaskGetStackHighWaterMark(nullptr)>512);
+    restart();
+}
 void replay(int i) {
     if(i==0) {
         ++run;
         cases=failed=0;
-        Serial.printf("BEGIN build=midtown-4 suite=3 run=%u seed=%u\n",run,Seed);
+        Serial.printf("BEGIN build=midtown-5 suite=4 run=%u seed=%u\n",run,Seed);
         restart();
         state.volume=0;
         state.healthy=true;
         check("assembly",tj_selftest());
+        check("cycles",tj_bench());
         check("turn-kernel",turnSelfTest());
         check("routes",routesSelfTest());
         check("traffic",trafficSelfTest());
@@ -84,6 +135,7 @@ void replay(int i) {
         check("rush",rushTest());
         check("green-wave",waveTest());
         check("gridlock",gridlockTest());
+        strategies();
         check("mapping",junction({53,42})==0 && junction({52,42})==-1 &&
               junction({101,66})==-1 && junction({455,110})==-1);
     }
@@ -117,7 +169,7 @@ void replay(int i) {
     }
     if(i==195) {
         check("peak-run",state.frame.tick==53 && state.healthy && game.valid());
-        Serial.printf("END build=midtown-4 run=%u expected=22 cases=%d passed=%d failed=%d\n",
+        Serial.printf("END build=midtown-5 run=%u expected=27 cases=%d passed=%d failed=%d\n",
                       run,cases,cases-failed,failed);
     }
 }
@@ -212,7 +264,7 @@ void startTrafficJam() {
     // Drop diagnostics under backpressure instead of stalling either core.
     Serial.setTxTimeoutMs(0);
     delay(250);
-    Serial.printf("Traffic Jam | Midtown 4 | test=%d\n",TJ_TEST);
+    Serial.printf("Traffic Jam | Midtown 5 | test=%d\n",TJ_TEST);
     if (!Board::begin() || !Renderer::begin()) return;
     snapshots=xQueueCreate(1,sizeof(Screen));
     commands=xQueueCreate(16,sizeof(Point));

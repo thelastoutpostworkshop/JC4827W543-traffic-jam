@@ -30,6 +30,7 @@ void tj_sprite(uint16_t* dst, const uint16_t* src, uint32_t count);  // Zero is 
 
 #if TJ_TEST
 bool tj_selftest(void);
+bool tj_bench(void);
 #endif
 
 #ifdef __cplusplus

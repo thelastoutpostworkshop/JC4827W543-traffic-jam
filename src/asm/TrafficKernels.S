@@ -103,6 +103,35 @@ tj_copy:
     .type tj_sprite, @function
 tj_sprite:
     entry   a1, 32
+    // Most rows span 20 pixels. Test four pixels at a time so the transparent
+    // margins and nearly empty lamp overlays can skip their stores together.
+    // Keep half-word loads for clipped rows with arbitrary pixel alignment.
+    srli    a5, a4, 2
+    loopnez a5, .Ltj_sprite_groups_end
+    l16ui   a6, a3, 0
+    l16ui   a7, a3, 2
+    l16ui   a8, a3, 4
+    l16ui   a9, a3, 6
+    or      a10, a6, a7
+    or      a11, a8, a9
+    or      a10, a10, a11
+    beqz    a10, .Ltj_sprite_next
+    beqz    a6, .Ltj_sprite_1
+    s16i    a6, a2, 0
+.Ltj_sprite_1:
+    beqz    a7, .Ltj_sprite_2
+    s16i    a7, a2, 2
+.Ltj_sprite_2:
+    beqz    a8, .Ltj_sprite_3
+    s16i    a8, a2, 4
+.Ltj_sprite_3:
+    beqz    a9, .Ltj_sprite_next
+    s16i    a9, a2, 6
+.Ltj_sprite_next:
+    addi    a3, a3, 8
+    addi    a2, a2, 8
+.Ltj_sprite_groups_end:
+    extui   a4, a4, 0, 2
     loopnez a4, .Ltj_sprite_done
     l16ui   a5, a3, 0
     addi    a3, a3, 2
@@ -113,3 +142,22 @@ tj_sprite:
 .Ltj_sprite_done:
     retw
     .size tj_sprite, .-tj_sprite
+
+    // Only the test benchmark references this original scalar loop. Keep it
+    // in a separate section for the play linker's --gc-sections pass.
+    .section .text.tj_sprite_scalar, "ax", @progbits
+    .align 4
+    .global tj_sprite_scalar
+    .type tj_sprite_scalar, @function
+tj_sprite_scalar:
+    entry   a1, 32
+    loopnez a4, .Ltj_scalar_done
+    l16ui   a5, a3, 0
+    addi    a3, a3, 2
+    beqz    a5, .Ltj_scalar_skip
+    s16i    a5, a2, 0
+.Ltj_scalar_skip:
+    addi    a2, a2, 2
+.Ltj_scalar_done:
+    retw
+    .size tj_sprite_scalar, .-tj_sprite_scalar

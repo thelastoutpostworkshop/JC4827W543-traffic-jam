@@ -61,7 +61,7 @@ uint32_t Game::nextArrival(int lane, uint32_t scheduled) const {
     n ^= n >> 16;
     n *= 0x7feb352du;
     n ^= n >> 15;
-    const int interval = 8*Hz - smaller(6*Hz,scheduled/30);
+    const int interval = 9*Hz - smaller(6*Hz,scheduled/40);
     const int rush = scheduled>=1200 && scheduled<3600 && lane<3 ? 15 : 0;
     return scheduled + interval - rush + n%(4*Hz+1);
 }

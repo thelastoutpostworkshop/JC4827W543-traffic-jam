@@ -1,0 +1,63 @@
+// Desktop strategy sweep. Build with -DTJ_TEST=1, Game.cpp, Routes.cpp and Turn.cpp.
+// These portable stand-ins exercise C++ game rules only. The device replay
+// independently verifies the assembly kernels and runs the same driver.
+#include "../src/testing/Driver.h"
+#include "../src/asm/Turn.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+extern "C" void tj_step(Motion* a,uint32_t n) {
+    for (uint32_t i=0;i<n;++i) {
+        auto &m=a[i];
+        int speed=m.speed+8;
+        if (speed>m.cruise) speed=m.cruise;
+        if (speed>m.limit-m.pos) speed=m.limit-m.pos;
+        m.speed=speed<0 ? 0 : speed;
+        m.pos+=m.speed;
+    }
+}
+extern "C" uint32_t tj_reserve(uint32_t* used,uint32_t mask,int32_t space,uint32_t green) {
+    if (!green || space<=0 || (*used&mask)) return 0;
+    *used|=mask;
+    return 1;
+}
+extern "C" void tj_turn(TurnPoint* out,const TurnPoint* a,uint32_t phase) {
+    const int idx=phase>=1024?15:int(phase/64);
+    const int f=int(phase)-64*idx;
+    out->forward=(a[idx].forward*(64-f)+a[idx+1].forward*f+32)/64;
+    out->lateral=(a[idx].lateral*(64-f)+a[idx+1].lateral*f+32)/64;
+}
+int main(int argc,char**argv) {
+    int seeds=argc>1?atoi(argv[1]):16;
+    if (seeds<=0 || seeds>10000) return 2;
+    if (!trafficSelfTest() || !turnTrafficTest() || !rushTest() ||
+        !gridlockTest() || !routesSelfTest() || !waveTest()) return 3;
+    puts("seed,policy,ticks,trips,score,waiting,taps,peak,peakMoving");
+    for (int s=0;s<seeds;s++) for (int p=0;p<4;++p) {
+        uint32_t seed=4827543u+s;
+        Game g;
+        g.reset(seed);
+        Frame f{};
+        TouchFilter touch;
+        Driver driver;
+        int taps=0,peak=0,moving=0;
+        for (int t=0;t<7200;++t) {
+            g.snapshot(f);
+            int j=driver.choose(Policy(p),f);
+            if (j>=0 && touch.pressed(true)) {
+                if (g.tap(junction(junctionCenter(j)))) ++taps;
+                touch.pressed(false);
+            }
+            g.step();
+            if (!g.valid()) {
+                fprintf(stderr,"Invalid state seed=%u policy=%d t=%d\n",seed,p,t);
+                return 4;
+            }
+            if (peak<f.count) peak=f.count;
+            if (moving<f.count-int(f.waiting)) moving=f.count-int(f.waiting);
+            if (f.over) break;
+        }
+        g.snapshot(f);
+        printf("%u,%d,%u,%u,%d,%u,%d,%d,%d\n",seed,p,f.tick,f.trips,f.score,f.waiting,taps,peak,moving);
+    }
+}

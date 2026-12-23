@@ -1,7 +1,11 @@
 #include "Kernels.h"
 
 #if TJ_TEST
+#include "Turn.h"
+#include <Arduino.h>
 #include <string.h>
+
+extern "C" void tj_sprite_scalar(uint16_t*, const uint16_t*, uint32_t);
 
 namespace {
 
@@ -65,7 +69,7 @@ bool checkRows() {
     constexpr uint32_t width = 40;
     alignas(4) uint16_t source[width], expected[width], actual[width];
     for (uint32_t i = 0; i < width; ++i)
-        source[i] = i % 3 == 0 ? 0 : uint16_t(0xF800U + i);
+        source[i] = i % 3 == 0 || (i >= 12 && i < 22) ? 0 : uint16_t(0xF800U + i);
     for (unsigned transparent = 0; transparent <= 1; ++transparent) {
         for (uint32_t s = 2; s <= 3; ++s) {
             for (uint32_t d = 2; d <= 3; ++d) {
@@ -86,9 +90,71 @@ bool checkRows() {
     return true;
 }
 
+inline uint32_t cycles() {
+    uint32_t value;
+    asm volatile("rsr.ccount %0" : "=a"(value) :: "memory");
+    return value;
+}
+
+// Warm the code path, then take the median of five batches. The task is
+// pinned to one core. Interrupts stay enabled. Unsigned times allow wrap.
+template<class F> uint32_t perCall(F invoke) {
+    uint32_t batch[5];
+    invoke(0);
+    for (int k = 0; k < 5; ++k) {
+        const uint32_t start = cycles();
+        for (unsigned i = 0; i < 64; ++i) invoke(i);
+        const uint32_t elapsed = cycles() - start;
+        int j = k;
+        while (j && batch[j-1] > elapsed) {
+            batch[j] = batch[j-1];
+            --j;
+        }
+        batch[j] = elapsed;
+    }
+    return (batch[2] + 32) / 64;
+}
+
 }  // namespace
 
 bool tj_selftest(void) {
     return checkMotion() && checkReservation() && checkRows();
+}
+
+bool tj_bench(void) {
+    // Internal RAM isolates instruction costs from the LCD and PSRAM cache.
+    // Include call/loop overhead and exercise successful reservations.
+    alignas(16) static Motion motion[100];
+    alignas(16) static uint16_t src[480], dst[480];
+    for (auto& m : motion) m = {0, 32, 1000000, 32};
+    for (unsigned i = 0; i < 480; ++i) {
+        // Alternate car bodies and sparse lamp rows. Include a row with
+        // every position transparent and mixed groups on either side.
+        const int x = i % 20, row = (i/20) % 4;
+        const bool lit = row < 2 ? x>=2 && x<18 : row==2 && (x==3 || x==16);
+        src[i] = lit ? uint16_t(1 + i) : 0;
+    }
+    uint32_t used;
+    TurnPoint point;
+    const auto step = perCall([](unsigned) { tj_step(motion, 100); });
+    const auto reserve = perCall([&](unsigned) {
+        used = 0;
+        tj_reserve(&used, 3, 1, 1);
+    });
+    const auto turn = perCall([&](unsigned i) { tj_turn(&point, turnArc, 16*i+1); });
+    const auto copy = perCall([](unsigned) { tj_copy(dst, src, 480); });
+    const bool copied = !memcmp(src, dst, sizeof(dst));
+    for (auto& pixel : dst) pixel = 0xffff;
+    const auto scalar = perCall([](unsigned i) {
+        tj_sprite_scalar(dst, src + 20*(i&3), 20);
+    });
+    const auto sprite = perCall([](unsigned i) {
+        tj_sprite(dst+20, src + 20*(i&3), 20);
+    });
+    Serial.printf("CYCLES median=5x64 step100=%u reserve1=%u turn1=%u copy480=%u sprite20=%u scalar20=%u\n",
+                  step, reserve, turn, copy, sprite, scalar);
+    return step && reserve && turn && copy && scalar && sprite && copied &&
+           used == 3 && point.forward > 0 && motion[99].pos == 321*32 &&
+           !memcmp(dst, dst+20, 20*sizeof(*dst));
 }
 #endif

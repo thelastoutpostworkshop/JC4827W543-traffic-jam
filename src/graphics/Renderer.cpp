@@ -62,13 +62,17 @@ Marker from[128];
 uint32_t tickStamp;
 void interpolate(const Frame& f, uint32_t stamp) {
     if (stamp == tickStamp) return;
+    // The engine compacts survivors in their original order, then appends
+    // arrivals. A single cursor matches every old ID at most once.
+    int cursor=0;
     for (int i=0; i<f.count; ++i) {
         const auto &car = f.cars[i];
         from[i] = {car.x,car.y,car.id,car.heading,0};
         if (last.tick+1 != f.tick) continue;
-        for (int j=0; j<last.count; ++j) {
-            const auto &other=last.cars[j];
-            if (other.id == car.id) { from[i] = {other.x,other.y,other.id,other.heading,0}; break; }
+        while (cursor<last.count && last.cars[cursor].id!=car.id) ++cursor;
+        if (cursor<last.count) {
+            const auto &other=last.cars[cursor++];
+            from[i] = {other.x,other.y,other.id,other.heading,0};
         }
     }
     last = f;
@@ -105,6 +109,8 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     static uint32_t oldTrips=0, oldSeconds=0;
     changed = {};
     changed.full = lastMode != int(s.mode);
+    if (!changed.full && s.mode!=Mode::Running && lastLevel==s.volume &&
+        lastHighlight==highlight && f.tick==last.tick) return image;
     if (lastLevel!=s.volume && s.mode==Mode::Paused) mark(175,138,200,12);
     if (lastCountdown!=f.countdown || (f.countdown && f.overloaded!=oldOverload))
         mark(140,170,200,32);

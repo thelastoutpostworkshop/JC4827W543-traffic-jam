@@ -73,7 +73,102 @@ Route planRoute(int lane, int next, uint32_t hash, uint32_t arrivalTick, City ci
     return result;
 }
 
+namespace {
+// Search in increasing block count, preferring straight or right to left
+// when tied. The first pass visits each junction once. A corner can force
+// a loop around another block to approach the same junction from a legal
+// direction. Only then allow one visit per incoming heading.
+bool findExit(Route& route, int start, int blocked, bool allowLoop) {
+    constexpr int states=9*4;
+    uint8_t queue[states], parent[states];
+    for (auto& p:parent) p=255;
+    parent[start]=start;
+    queue[0]=start;
+    int read=0, count=1;
+    unsigned visited=1u<<(start/4);
+    constexpr int turns[]={0,1,3};
+    while (read<count) {
+        const int state=queue[read++], j=state/4, x=j%3, y=j/3;
+        for (int turn:turns) {
+            const int dir=(state+turn)%4;
+            const int out=laneAt(dir,x,y);
+            if (traverses(j,out,blocked)) continue;
+            const int nx=x+DX[dir], ny=y+DY[dir];
+            if (nx<0 || nx>2 || ny<0 || ny>2) {
+                if (out!=route.destination) continue;
+                uint8_t reverse[Route::Capacity];
+                reverse[0]=out;
+                int n=1;
+                for (int s=state;s!=start;s=parent[s]) {
+                    if (n>=Route::Capacity) return false;
+                    const int previous=parent[s]/4;
+                    reverse[n++]=laneAt(s%4,previous%3,previous/3);
+                }
+                route.length=n;
+                for (int k=0;k<n;++k) route.lanes[k]=reverse[n-1-k];
+                return true;
+            }
+            const int target=ny*3+nx, child=target*4+dir;
+            if (parent[child]!=255 || (!allowLoop && (visited&(1u<<target)))) continue;
+            visited|=1u<<target;
+            parent[child]=state;
+            queue[count++]=child;
+        }
+    }
+    return false;
+}
+} // namespace
+
+bool divert(Route& route, int lane, int next, int blocked) {
+    if (lane<0 || lane>=12 || next<0 || next>=3 || route.destination>=12 ||
+        blocked<-1 || blocked>=6) return false;
+    const int dir=lane/3, along=coordinate(dir,next);
+    const int x=(dir&1) ? lane%3 : along, y=(dir&1) ? along : lane%3;
+    const int start=(y*3+x)*4+dir;
+    return findExit(route,start,blocked,false) || findExit(route,start,blocked,true);
+}
+
 #if TJ_TEST
+bool incidentRouteTest() {
+    // Reference totals from exhaustive path enumeration. Across all 3,024
+    // inputs, 40 corner approaches must wait, and 92 require revisiting a
+    // junction. Matching the total length also catches unnecessary detours.
+    unsigned waits=0, loops=0, steps=0;
+    for (int block=-1;block<6;++block) for (int lane=0;lane<12;++lane)
+    for (int next=0;next<3;++next) for (int dest=0;dest<12;++dest) {
+        Route r={uint8_t(dest),1,{uint8_t(dest)}};
+        if (!divert(r,lane,next,block)) {
+            if (r.destination!=dest || r.length!=1 || r.lanes[0]!=dest) return false;
+            ++waits;
+            continue;
+        }
+        if (r.destination!=dest || !r.length || r.length>Route::Capacity ||
+            r.lanes[r.length-1]!=dest) return false;
+        steps+=r.length;
+        int dir=lane/3, along=lane>=6 ? 2-next : next;
+        int x=(dir&1) ? lane%3 : along, y=(dir&1) ? along : lane%3;
+        unsigned visited=0;
+        bool loop=false;
+        for (int k=0;k<r.length;++k) {
+            if (x<0 || x>=3 || y<0 || y>=3) return false;
+            const unsigned bit=1u<<(y*3+x);
+            if (visited&bit) loop=true;
+            visited|=bit;
+            const int out=r.lanes[k]/3;
+            if (out>=4 || (out^dir)==2 || r.lanes[k]%3!=((out&1)?x:y)) return false;
+            const int nx=x+DX[out];
+            if (block>=0 && nx!=x && y==block/2 && (nx<x ? nx : x)==block%2)
+                return false;
+            x=nx;
+            y+=DY[out];
+            dir=out;
+        }
+        if (x>=0 && x<3 && y>=0 && y<3) return false;
+        if (loop) ++loops;
+    }
+    return waits==40 && loops==92 && steps==10040;
+}
+
 bool detourTest() {
     uint32_t exits=0, diversions=0;
     for (int lane=0;lane<12;++lane) for (int n=0;n<3;++n) {

@@ -25,6 +25,23 @@ Each city has its own best score. Completed rounds below silver earn bronze. The
 - Amber badges beside entrances count vehicles waiting off-screen or hidden by the top bar. A **Gridlock** warning means traffic has stopped clearing. An **Overload** warning means at least 64 vehicles are waiting. Get cars through the junctions and bring the backlog below 64 before the countdown expires.
 - Tap pause in the upper right to adjust sound, return to Cities, restart, or resume. Returning to Cities discards the current round. A retry starts with the same arrival schedule. The best score from completed rounds is saved on the board and appears on the pause and results screens.
 
+### Day, night and rain
+
+![Paris in the rain at night, with the Arc de Triomphe lit up, headlights and street reflections](docs/paris-rain.png)
+
+All three cities start in daylight. Look for a sun, moon or rain cloud beside the city name between emergency calls. The lighting follows the round clock. Pause freezes the weather, and retry starts the same sequence again.
+
+| Round time | Conditions |
+| --- | --- |
+| 00:12–00:36 | Sunset. Windows light up, streetlamps glow and headlights come on. |
+| 00:40–01:00 | Night shower. Watch the reflections of traffic lights on the pavement. |
+| 01:04–01:28 | Sunrise. Headlights fade and the streets return to daylight. |
+| 01:34–01:54 | Daytime shower. The sky clears before the cycle repeats at 02:00. |
+
+Rain builds and eases gradually. At its heaviest, drivers reduce their cruising speed by about one eighth. Give queues more time to clear before switching a light. Ambulances and other responders slow down too. The deadline stays at 30 seconds.
+
+Rain sounds follow the speaker setting and fade under sirens and alerts.
+
 ### Paris
 
 ![Traffic circulating around the Arc de Triomphe in Paris](docs/paris.png)
@@ -92,8 +109,8 @@ The profiles pin Arduino ESP32 3.3.12, GFX Library for Arduino 1.7.0, and TAMC_G
 
 ## Inside the game
 
-Core 0 runs the traffic simulation at 20 Hz. Core 1 collects input, renders the latest traffic snapshots, and transfers the result to the display. The [assembly routines](src/asm/TrafficKernels.S) advance vehicles, reserve intersection paths, restore RGB565 spans, draw masked sprites and mix the siren into the stereo output. The [assembly turn routine](src/asm/Turn.S) interpolates a quarter-circle lookup table for each turning car. The [orbit routine](src/asm/Orbit.S) calculates a position anywhere around the Paris roundabout using a fixed-point angle. The renderer selects one of 32 orientations and draws its active lamps. C++ manages game rules, timing, devices, and the [on-board tests](docs/testing.md).
+Core 0 runs the traffic simulation at 20 Hz. Core 1 collects input, renders the latest traffic snapshots and [packs changed regions](src/graphics/Transfer.h). A lower-priority task on core 0 sends those regions to the display while core 1 draws the next frame. The [assembly routines](src/asm/TrafficKernels.S) advance vehicles, reserve intersection paths, restore RGB565 spans, draw masked sprites and mix the siren into the stereo output. The [assembly turn routine](src/asm/Turn.S) interpolates a quarter-circle lookup table for each turning car. The [orbit routine](src/asm/Orbit.S) calculates a position anywhere around the Paris roundabout using a fixed-point angle. The [RGB565 blend routine](src/asm/Blend.S) fades the city between daylight, sunset, illuminated night and wet conditions. The renderer selects one of 32 orientations for each car and draws its active lamps. C++ manages game rules, timing, devices, and the [on-board tests](docs/testing.md).
 
-The [artwork generator](tools/paint.js) draws scenery, vehicles, signals, and menus at four times the display resolution and exports RGB565 artwork to `src/graphics/Art.h`. The [menu illustrations](tools/menus.js), [Montréal scenery](tools/montreal.js), [Paris landmarks](tools/paris.js), [diagonal signals](tools/paris-signals.js) and [emergency vehicles and crash sites](tools/response.js) are drawn by the same generator. The header is checked in. Regeneration requires Node.js, the `sharp` package, and Segoe UI or a compatible font. Run `node tools/paint.js` from the repository root after changing the artwork.
+The [artwork generator](tools/paint.js) draws scenery, vehicles, signals, and menus at four times the display resolution and exports RGB565 artwork to `src/graphics/Art.h`. The [menu illustrations](tools/menus.js), [Montréal scenery](tools/montreal.js), [Paris landmarks](tools/paris.js), [diagonal signals](tools/paris-signals.js) and [emergency vehicles and crash sites](tools/response.js) are drawn by the same generator. The header is checked in. Regeneration requires Node.js, the `sharp` package, and Segoe UI or a compatible font. After changing the artwork, run `node tools/paint.js` followed by `node tools/night.js` from the repository root. The [night generator](tools/night.js) uses the daytime maps to build three indexed images in `src/graphics/Night.h`.
 
 [View the original design illustration](docs/midtown-detail.png)

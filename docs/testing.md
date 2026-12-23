@@ -4,10 +4,14 @@ The `midtown-test` profile runs the production traffic engine and renderer. It i
 
 ## Current replay
 
-Each cycle contains 63 checks. It runs fast-forward simulations first, then about 25 seconds of timed input, peak traffic, city selection and emergency dispatch. A run is complete when `BEGIN` and `END` share the same run ID and all 63 named results are present. A case counts as passed only if it reports `PASS`.
+Each cycle contains 72 checks. It runs fast-forward simulations first, then about 35 seconds of timed input, peak traffic, city selection, dispatch and weather. The setup steps also advance the simulation to specific weather conditions. A run is complete when `BEGIN` and `END` share the same run ID and all 72 named results are present. A case counts as passed only if it reports `PASS`.
 
 | Checks | Coverage |
 | --- | --- |
+| `blend`, `weather` | Compare RGB565 blends against independent channel arithmetic at 33 levels, including alignment, short tails, buffer guards and in-place writes. Check the full 2,400-tick cycle and the speed limits. |
+| `rain-audio` | Mix rain, siren and a cue in RAM. Check intensity, ducking, stereo agreement, mute and release to silence. |
+| `twilight`, `night-rain`, `day-rain` | Drive to dusk in Midtown, steady night rain in Montréal and a daylight shower in Paris. Exercise normal presentation and log the conditions and timing on each map. |
+| `weather-pause`, `weather-resume`, `weather-retry` | Freeze rain at tick 1,000, resume for ten ticks and check a Paris retry starts in daylight. |
 | `orbit` | Verify all 65,536 angles and high-bit wrapping against the portable interpolation. Check the four compass points, radius tolerance and destination guards. |
 | `paris-routes` | Drive all 30 pairs of distinct radial entrances and exits. Bound frame-to-frame displacement, test a conflicting merge and deny entry when an exit is full. |
 | `paris-selected`, `paris-drive`, `paris-calls`, `paris-repeat`, `paris-best` | Open the third card and run the four policies. Compare the repeated rescue count, detours, score, trips and duration. Confirm city records remain separate after a Paris retry. |
@@ -35,48 +39,66 @@ Each cycle contains 63 checks. It runs fast-forward simulations first, then abou
 | `audio-range` | Synthesize all six notes from the three cues at levels 0–10. Verify silent mute, rising peaks, matching channels and a zero-valued start and end. This uses the playback sample generator without sending sound to the speaker. |
 | `paused`, `sound-level`, `resume`, `invariants`, `restart` | Check clock suspension, volume selection, resumed motion, spacing, path ownership and reset. |
 
-The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 63 checks.
+The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 72 checks.
 
 ### Verify a saved capture
 
-Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete `paris-1` run from suite 10 with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects duplicate cases. It does not open a port or send anything to the device.
+Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete `weather-4` run from suite 11 with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects watchdog errors or duplicate cases. It does not open a port or send anything to the device.
 
 ## Reproduce a desktop sweep
 
 Use a C++17 compiler. These commands run from the repository root. On Windows use the corresponding executable names with the `.exe` suffix.
 
 ```sh
-c++ -std=c++17 -O2 -DTJ_TEST=1 tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp src/engine/Paris.cpp src/asm/Orbit.cpp -o simulate
+c++ -std=c++17 -O2 -DTJ_TEST=1 tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp src/engine/Paris.cpp src/asm/Orbit.cpp src/asm/Blend.cpp -o simulate
 ./simulate 512 > sweep.csv
 
-c++ -std=c++17 -O2 -DTJ_TEST=1 -DTJ_RENDER=1 -Itools/desktop tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp src/engine/Paris.cpp src/asm/Orbit.cpp src/graphics/Renderer.cpp -o display-test
+c++ -std=c++17 -O2 -DTJ_TEST=1 -DTJ_RENDER=1 -Itools/desktop tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp src/engine/Paris.cpp src/asm/Orbit.cpp src/asm/Blend.cpp src/graphics/Renderer.cpp src/graphics/Atmosphere.cpp -o display-test
 ./display-test
 ```
 
 The first command uses the production simulation with portable stand-ins for the Xtensa kernels. A seed starts at 4827543 and increments for each pattern. Each policy gets the same arrivals and may press at most one light per second. Policy 0 touches once and waits. Policy 1 gives the main avenues or Paris boulevards a permanent green. Policy 2 rotates through every junction in order. Policy 3 gives priority to the marked responder route. In Paris it changes the next light within 132 pixels of the responder to avoid holding an exit green throughout the drive. It uses car positions, brake lights and queue badges to choose among the other lights. Each round ends naturally or stops at six minutes. The engine checks lane gaps, route legality and intersection ownership every tick.
 
-For the display check, the desktop adapter replaces the memory allocator and draws the real RGB565 artwork. It reconstructs a separate LCD using only the tiles flagged for transfer, then compares every pixel against the composed frame. Run with `--export` in an empty working directory to write raw 480 × 272 RGB565 frames as `.bin` files. The repository previews come from this renderer.
+For the display check, the desktop adapter replaces the memory allocator and draws the real RGB565 artwork. It reconstructs a separate LCD from the same packed windows sent to the hardware, then compares every pixel against the composed frame. It also checks empty updates, 255 disjoint windows and a full set of rows merged into one window. Run with `--export` in an empty working directory to write raw 480 × 272 RGB565 frames as `.bin` files. The repository previews come from this renderer. The display test renders every tick of the first weather cycle in all cities. At settled lighting levels it reopens the map and compares against the same scene to detect leftover rain, beams or other overlays.
 
-### Strategy comparison with incidents
+### Strategy comparison with weather and incidents
 
-The 512 arrival patterns per city produced 6,144 rounds and 18,785,416 ticks. Every tick passed the engine checks. The drivers encountered 17,703 calls, reached 8,825 on time and made 86,232 detours. The desktop display test passed 2,726 frame comparisons. The table shows means per round.
+The 512 arrival patterns per city produced 6,144 rounds and 18,572,609 ticks. Every tick passed the engine checks. Drivers encountered 17,442 calls, reached 8,501 on time and made 85,004 detours. The desktop display test passed 8,546 frame comparisons. The table shows means per round.
 
 | City | Strategy | Seconds | Trips | On time | Calls | Score |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | Midtown | One tap | 68 | 10 | 0.00 | 1.94 | 0 |
-| Midtown | East–west | 72 | 14 | 0.00 | 1.99 | 0 |
-| Midtown | Rotation | 191 | 191 | 1.13 | 2.90 | 12,911 |
-| Midtown | Adaptive | 218 | 241 | 2.68 | 3.02 | 18,156 |
+| Midtown | East–west | 73 | 14 | 0.00 | 1.99 | 0 |
+| Midtown | Rotation | 190 | 188 | 1.05 | 2.82 | 12,550 |
+| Midtown | Adaptive | 215 | 234 | 2.62 | 2.95 | 17,520 |
 | Montréal | One tap | 81 | 12 | 0.52 | 1.85 | 0 |
-| Montréal | East–west | 77 | 7 | 0.00 | 1.98 | 0 |
-| Montréal | Rotation | 178 | 132 | 1.46 | 3.54 | 7,706 |
-| Montréal | Adaptive | 191 | 152 | 3.17 | 3.81 | 10,617 |
+| Montréal | East–west | 78 | 7 | 0.00 | 1.98 | 0 |
+| Montréal | Rotation | 176 | 128 | 1.41 | 3.46 | 7,405 |
+| Montréal | Adaptive | 188 | 147 | 3.03 | 3.74 | 10,113 |
 | Paris | One tap | 80 | 12 | 0.51 | 1.74 | 0 |
-| Paris | Boulevards | 146 | 93 | 2.83 | 3.01 | 5,193 |
-| Paris | Rotation | 266 | 308 | 2.07 | 4.29 | 24,566 |
-| Paris | Adaptive | 266 | 309 | 2.87 | 4.52 | 25,111 |
+| Paris | Boulevards | 145 | 89 | 2.81 | 3.01 | 5,065 |
+| Paris | Rotation | 260 | 297 | 1.93 | 4.20 | 23,444 |
+| Paris | Adaptive | 260 | 296 | 2.72 | 4.39 | 23,891 |
 
-The adaptive driver outscored rotation in 442 of 512 Midtown patterns, 487 of 512 Montréal patterns and 310 of 512 Paris patterns. The number of calls varies because the round length and the availability of a clear crash site depend on traffic. Two desktop sweeps produced identical rows. Paris accounted for 7,753,168 ticks, 6,936 calls, 4,239 on-time responses and 21,160 diversions.
+The adaptive driver outscored rotation in 457 of 512 Midtown patterns, 476 of 512 Montréal patterns and 291 of 512 Paris patterns. The number of calls varies with the length of the round and the availability of a clear crash site.
+
+## Weather 4 on the JC4827W543C
+
+A 60-second Arduino Maker Workshop capture on COM8 included a complete suite 11 run with all 72 named checks passing. All 15 accelerated rounds matched the earlier Weather 1 run for duration, trips, score, taps, peak vehicle count, calls, rescues and detours. Free heap was 213,864 bytes before and after the rounds. The slowest measured simulation step plus snapshot in those rounds took 420 microseconds. The speaker was muted. The rain test mixed rain, siren and a cue in memory and measured a peak of 25,511 on a signed 16-bit scale. Mute and release both reached zero.
+
+These are one-second serial samples in the scripted weather sequence. The first report for each city includes the accelerated setup and the map change. The next reports cover the running simulation before any pause or retry.
+
+| Scene | First report, FPS | Following reports, FPS | Simulation ticks of following reports |
+| --- | ---: | ---: | ---: |
+| Midtown at dusk | 22.7 | 30.0 | 579 |
+| Montréal in night rain | 21.7 | 30.3, 30.0 | 966, 986 |
+| Paris in a daytime shower | 20.5 | 29.9, 30.3 | 1,998, 2,019 |
+
+In Weather 1, the Paris reports at ticks 2,000 and 2,020 measured 20.0 and 25.0 FPS. The new LCD task can send one frame while the renderer draws the next. In the serial output, `draw_us` measures drawing, `submit_us` includes packing changed windows and waiting for the transfer buffer, and `lcd_us` measures completed transfers. These times overlap. The samples are short and the averaging windows can yield values just above the 30 FPS target.
+
+An intermediate build triggered the core 0 idle watchdog during accelerated tests. The replay now allows time for the first display transfer and yields more often between batches. A later capture lacked one named result despite a passing summary. The test profile now permits a brief wait for the USB transmit queue to drain. The play profile keeps nonblocking serial writes.
+
+The play profile used 2,767,308 of 3,145,728 application bytes and 42,448 of 327,680 bytes of static RAM. Runtime allocations are separate. The linker map included `tj_blend565`, `tj_orbit`, `tj_step`, `tj_reserve`, `tj_copy`, `tj_sprite`, `tj_siren` and `tj_turn`. The reference tests, scalar benchmark and replay driver were absent. After the verified upload, the board reported `Weather 4` with `test=0`, detected the GT911 at `0x5D`, initialized I²S at 48 kHz, restored volume 9/10 and reached `TITLE` at tick zero.
 
 ## Paris 1 on the JC4827W543C
 
@@ -147,7 +169,7 @@ These are arithmetic means of the once-per-second reports with a nonzero simulat
 - Start with `list_connected_sketches`. Match the absolute Traffic Jam sketch path. Use `get_project_context` and `list_ports` to confirm the test profile and the attached device. The expected local port is `COM8`.
 - Use `compile_sketch` and check the result. Upload with `upload_sketch` only after a successful current build for the same sketch and profile. Rediscover the port if Windows re-enumerates it.
 - Use `capture_serial_output` with the discovered port, 115200 baud, 60,000 ms, and a 65,536-byte limit for the smoke suite. If a run straddles both capture boundaries, use `reset_and_capture_serial` once on the native USB Serial/JTAG port to start recording before boot. Print complete newline-terminated records. Opening the port can restart a board. Review the transcript and stop reason after capture completes.
-- Emit a build ID, suite version, seed, and run number. Log `BEGIN`, one `CASE` per scenario, and `END` with expected, passed, and failed counts. The current progress report includes tick, active cars, total waiting vehicles, flow, trips, accepted taps, responder type, closed block, calls, on-time responses, frame rate, simulation time, drawing time, display time, heap, and PSRAM. Pending arrivals appear separately. Audio underrun instrumentation is still open.
+- Emit a build ID, suite version, seed, and run number. Log `BEGIN`, one `CASE` per scenario, and `END` with expected, passed, and failed counts. The current progress report includes tick, active cars, total waiting vehicles, flow, trips, accepted taps, responder type, closed block, calls, on-time responses, lighting, rain intensity, frame rate, simulation time, drawing time, submission time, display transfer time, heap, and PSRAM. Pending arrivals appear separately. Audio underrun instrumentation is still open.
 - Accept only a complete run for the intended build with all expected cases present and passing. Treat missing lines, an unexpected restart, or a truncated run as inconclusive. Capture a fresh full run. For a failure, retain the seed, tick, and first mismatch, fix the issue, and repeat the same case before the full suite.
 - Compare two complete runs for identical traffic state and score. Measure timings separately from the correctness run with the C++ reference disabled.
 
@@ -162,3 +184,4 @@ These checks require the actual display and speaker. They remain open after the 
 5. During a call, follow the cyan arrows and confirm the next light is easy to identify. Pause and resume with the siren active. Check for a smooth cutoff, a frozen timer and an audible return at the saved volume. Listen for the impact, dispatch chirp and three distinct sirens as the round progresses.
 6. Finish one response in time and let another expire. Verify the 500-point bonus, the different outcome sounds and the delayed reopening after a missed deadline. Check the call totals on the results screen.
 7. In Paris, try all six lights, then tap the island. Check that the diagonal chevrons match each road and the central monument stays clear. Watch approaching cars yield and circle counterclockwise. Hold one exit red, release the queue and check that entrants start moving again. Follow the two cyan guides during an ambulance call.
+8. During the first two minutes, check sunset, rain at night, sunrise and the daylight shower. The lamps and windows should brighten gradually. Look for stray light trails or stuck drops. Check that rain fades down during alerts, stops on pause and follows the saved volume. Verify that the timer and clouds stay still during a pause.

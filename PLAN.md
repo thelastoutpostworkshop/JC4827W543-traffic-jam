@@ -45,6 +45,16 @@ Six boulevards radiate from the Arc de Triomphe. A pair of north–south streets
 
 The [Paris engine](src/engine/Paris.cpp) places each car on an approach, a curved ramp, the counterclockwise circle or an exit. Short curved ramps join the boulevards to a circle with a 56-pixel radius. All circulating cars travel at the same speed, with a minimum separation of 24 pixels along the ring. A blocked inbound lane diverts arrivals to a neighboring boulevard. Responders travel through two marked signals and yield before merging.
 
+### Daylight, street lighting and rain
+
+![Montréal at night](docs/montreal-night.png)
+
+The [weather clock](src/engine/Weather.h) runs on the same 20 Hz timeline as traffic. It repeats every two minutes. Starting in daylight gives players time to read a new map before the first sunset. Night rain and a second daytime shower ramp up and taper off. Pause holds the current sky, traffic and drops. Retry starts from clear daylight.
+
+The [night generator](tools/night.js) lights landmarks, windows and bridge decks separately in each district. Storing one palette and a byte per scene pixel keeps all three night maps within 338,496 bytes of flash. The [renderer](src/graphics/Atmosphere.cpp) expands only the active city in PSRAM, prepares the wet surfaces and sunset colors, then blends a few strips per frame. Signals, emergency guides and text retain their original brightness. Headlights follow each car's heading. Brake lights, streetlamps and signals reflect on the wet roads.
+
+Rain lowers cruise speeds by up to one eighth in both traffic engines. The same reduction applies to every occupied slot on the Paris roundabout. Arrival schedules and deadlines stay fixed. Generate the sound of rain in the audio task and reduce it during dispatch cues and sirens.
+
 ### Speaker feedback
 
 Play a short, soft click when a tap is accepted, an alert when gridlock threatens, and a brief cue at the end of a round. Rate-limit warnings so persistent queues stay quiet. Let players mute the game or adjust volume in the pause menu. Retain the setting across restarts. Pair every cue with visible feedback.
@@ -75,11 +85,12 @@ Start with the [Guition specification](https://www.guition.com/icms/upload/fb081
 | --- | --- |
 | `JC4827W543-traffic-jam.ino`, `sketch.yaml` | Start the Arduino application and define the play and automated-test profiles. |
 | [TrafficKernels.S](src/asm/TrafficKernels.S) | Step batches of vehicles, reserve paths through junctions, draw masked sprites, copy RGB565 spans and mix a wavetable siren with a gain ramp and saturation. |
+| [Blend.S](src/asm/Blend.S) | Blend RGB565 pixels between lighting states in 32 steps, using paired loads and stores when aligned. |
 | [Orbit.S](src/asm/Orbit.S) | Convert a 16-bit angle to screen offsets by interpolating adjacent samples of a full circle. |
 | [Turn.S](src/asm/Turn.S) | Interpolate fixed-point positions on a quarter-circle for turning vehicles. |
 | `src/engine/` | C++ owns the simulation clock, game state, traffic light timing, route selection, incident scheduling, detours, demand, score and gridlock rules. |
 | `src/graphics/`, `src/cities/` | C++ loads city layouts and assets, prepares draw lists, and runs menus and the renderer. |
-| `src/hardware/` | C++ manages capacitive touch, display transfers, DMA buffer lifetimes, cue generation, siren pitch and gain, and I²S output. |
+| `src/hardware/` | C++ manages capacitive touch, display transfers, buffer ownership, cue generation, siren pitch and gain, and I²S output. |
 | `src/testing/` | Replay touches, run C++ reference calculations, check results, and emit serial diagnostics. |
 
 ### Calling assembly from C++
@@ -93,6 +104,8 @@ extern "C" {
                         int32_t available, uint32_t green);
     void tj_sprite(uint16_t* dst, const uint16_t* src, uint32_t pixels);
     void tj_copy(uint16_t* dst, const uint16_t* src, uint32_t pixels);
+    void tj_blend565(uint16_t* dst, const uint16_t* a, const uint16_t* b,
+                     uint32_t pixels, uint32_t level);
     void tj_orbit(OrbitPoint* out, const OrbitPoint* table, uint32_t angle);
     void tj_turn(TurnPoint* out, const TurnPoint* samples, uint32_t phase);
     uint32_t tj_siren(int16_t* stereo, uint32_t frames, const int16_t* table256,
@@ -100,18 +113,20 @@ extern "C" {
 }
 ```
 
-Keep assembly independent of Arduino classes. Verify field offsets, sizes, and alignment at compile time. Follow the Xtensa calling convention. Keep active vehicle arrays and DMA staging buffers in internal SRAM and large cached artwork in PSRAM. Evaluate [ESP32-S3 vector instructions](https://www.espressif.com/products/socs/esp32-s3) for the busiest loops against measured scalar performance.
+Keep assembly independent of Arduino classes. Verify field offsets, sizes, and alignment at compile time. Follow the Xtensa calling convention. Keep active vehicle arrays and headlight masks in internal SRAM. Store cached artwork and the packed display buffer in PSRAM. Evaluate [ESP32-S3 vector instructions](https://www.espressif.com/products/socs/esp32-s3) for the busiest loops against measured scalar performance.
 
 ### Dual-core execution
 
-| Initial assignment | Sequence |
+| Task | Sequence |
 | --- | --- |
 | Core 0, simulation | Consume queued input at the next tick, update signals and routes, compute movement limits, reserve paths, step vehicles, score the result, and publish a complete snapshot. |
-| Core 1, presentation | Poll touch, acknowledge taps immediately, queue commands, interpolate snapshots, draw the frame, submit display transfers, and service audio. |
+| Core 1, presentation | Poll touch, acknowledge taps immediately, queue commands, interpolate snapshots, draw the frame and pack changed tiles for the display. |
+| Core 0, LCD | Transfer the packed windows over QSPI at a lower priority than traffic and audio. |
+| Core 0, audio | Generate stereo rain, sirens and cues in 48 kHz blocks and feed the I²S driver. |
 
 Core 0 is the sole writer of traffic state. Record the tick when each input takes effect. Publish immutable, tick-numbered snapshots through a synchronized handoff. Never overwrite a snapshot still in use. If rendering falls behind, skip a presentation update and keep the simulation on its fixed clock.
 
-Where the display driver supports overlapping transfers, alternate two staging buffers and release each only when DMA finishes. A full RGB565 frame is 261,120 bytes. At 30 frames per second the display needs 7.83 MB/s before overhead. Compare full transfers and merged partial updates on the same replay before choosing the final transfer strategy.
+The [transfer code](src/graphics/Transfer.h) merges adjacent 16 × 16 tiles into rectangular windows. A single 261,120-byte buffer in PSRAM holds up to one screen of packed pixels. Core 1 can paint the next frame while the LCD task sends the previous one. A semaphore prevents Core 1 from reusing the buffer until the last window has been sent. Full redraws wait for completion so that players see the new screen before its controls become active.
 
 ### Performance and correctness
 
@@ -129,7 +144,7 @@ Use [Arduino Maker Workshop MCP serial capture](docs/testing.md) to report case 
 
 ## Implementation
 
-Core 0 publishes traffic snapshots through a one-item queue. Core 1 collects input, interpolates cars, and sends changed 16 × 16 tiles to the display. The audio task runs independently. The [assembly kernels](src/asm/TrafficKernels.S) include the 48 kHz siren mixer. It returns the phase for the next block so a pitch change can continue the waveform smoothly.
+Core 0 publishes traffic snapshots through a one-item queue. Core 1 collects input, interpolates cars and hands changed tiles to the LCD task. The audio task runs independently. The [assembly kernels](src/asm/TrafficKernels.S) include the 48 kHz siren mixer. It returns the phase for the next block so a pitch change can continue the waveform smoothly.
 
 The [route planner](src/engine/Routes.cpp) chooses one of 12 destination lanes before a vehicle enters. Its route can be straight, cross the grid with one turn, or reach a parallel road with two turns. Each pending car retains its original arrival time so holding a queue cannot change the rush-hour destination mix.
 
@@ -141,7 +156,7 @@ The title screen offers all three districts. The [session](src/engine/Session.h)
 
 An automated player compares four strategies on each city with a one-tap-per-second limit. The [desktop tests](docs/testing.md) reuse the traffic engine and renderer. The board runs real Xtensa kernels, compares them with reference results and measures cycle counts. Timing a kernel in isolation does not establish the fraction of the total frame spent in assembly.
 
-The [hardware test suite](docs/testing.md) covers routing, spacing, signal changes, seeded retries, emergency dispatch, detours, the countdown across pause and resume, terminal scoring, seven assembly kernels, synthesized effects and a short 102-car queue test. Physical touch calibration and audio quality still need a hands-on check.
+The [hardware test suite](docs/testing.md) covers routing, spacing, signal changes, seeded retries, emergency dispatch, detours, the countdown across pause and resume, terminal scoring, eight assembly kernels, changing weather, synthesized effects and a short 102-car queue test. Physical touch calibration and audio quality still need a hands-on check.
 
 ## Milestones
 
@@ -154,9 +169,10 @@ The [hardware test suite](docs/testing.md) covers routing, spacing, signal chang
 - [x] **7. Compare strategies and polish both cities.** Run repeatable desktop and hardware tests, add vehicle varieties, animated scenery, illustrated navigation, medals and detailed results.
 - [x] **8. Manage incidents.** Dispatch three types of emergency vehicle, mark a path to the crash, route traffic around closures, score rescues and add distinct sirens and event sounds. Verify both cities through scripted touches and serial capture.
 - [x] **9. Add Paris.** Implement six signalized approaches, diagonal boulevards, a counterclockwise roundabout, responder routes, the Xtensa orbit routine and a third city record. Verify every origin and destination pair.
+- [x] **10. Change light and weather in all three cities.** Add dusk and dawn, lit landmarks, vehicle lamps, day and night showers, road reflections, changing speeds and rain audio. Verify the transitions, pause and retry.
 
 ## Later cities and modes
 
 Try left-hand traffic in London and cycle crossings in Amsterdam. Keep lanes, allowed turns, arrival patterns, and art in each city's data so the engine can support them all.
 
-Progress from manual lights to adjustable timers, synchronized signals, vehicle sensors, and conditional rules. Expand survival play into a career, sandbox and daily challenges. Explore a congestion heatmap, day and night lighting, and weather after measuring the available frame budget.
+Progress from manual lights to adjustable timers, synchronized signals, vehicle sensors, and conditional rules. Expand survival play into a career, sandbox and daily challenges. Explore a congestion heatmap after measuring its effect on frame rate.

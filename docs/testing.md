@@ -4,7 +4,7 @@ The `midtown-test` profile runs the production traffic engine and renderer. It i
 
 ## Current replay
 
-Each cycle contains 40 checks. It runs fast-forward simulations first, then 15 seconds of timed input, peak traffic and city selection. A run is complete when `BEGIN` and `END` share the same run ID and all 40 named results are present. A case counts as passed only if it reports `PASS`.
+Each cycle contains 42 checks. It runs fast-forward simulations first, then 15 seconds of timed input, peak traffic and city selection. A run is complete when `BEGIN` and `END` share the same run ID and all 42 named results are present. A case counts as passed only if it reports `PASS`.
 
 | Checks | Coverage |
 | --- | --- |
@@ -22,13 +22,15 @@ Each cycle contains 40 checks. It runs fast-forward simulations first, then 15 s
 | `traffic` | Exercise phase timing and a blocked exit. Run 900 ticks of seeded traffic twice, compare checksums, and check invariants. |
 | `mapping`, `outside` | Verify hit boundaries and ignore a tap over the water. |
 | `hold-and-retap`, `clearance`, `opposing-green`, `all-nine` | Exercise touch edges, held input, amber, all-red, the next green and all nine junctions. |
+| `volume-drag` | Use paused touch samples to check the drag threshold, right and left travel, maximum clamp, reversal, an excursion over Resume and release. |
+| `audio-range` | Synthesize all six notes from the three cues at levels 0–10. Verify silent mute, rising peaks, matching channels and a zero-valued start and end. This uses the playback sample generator without sending sound to the speaker. |
 | `paused`, `sound-level`, `resume`, `invariants`, `restart` | Check clock suspension, volume selection, resumed motion, spacing, path ownership and reset. |
 
-The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 40 checks.
+The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 42 checks.
 
 ### Verify a saved capture
 
-Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete Cities 2 run with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects duplicate cases. It does not open a port or send anything to the device.
+Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete Cities 3 run with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects duplicate cases. It does not open a port or send anything to the device.
 
 ## Reproduce a desktop sweep
 
@@ -67,6 +69,12 @@ Queue-aware play outscored rotation in 114 of 128 Midtown patterns and 122 of 12
 
 With `./simulate 512`, the same four drivers completed 4,096 rounds across both districts. All 12,009,112 simulation ticks passed the engine checks. The longest round lasted 5,475 ticks, under the six-minute test cutoff. Queue-aware play beat rotation in 444 of 512 Midtown patterns and 487 of 512 Montréal patterns. The largest simultaneous moving counts were 50 in Midtown and 35 in Montréal. These runs include the original 128 patterns.
 
+## Cities 3 volume checks
+
+A 56-second serial capture on COM8 contained one complete suite 8 run. All 42 cases passed. The press filter and pause handler accepted movement in both directions, ignored taps on the meter and sub-step motion, clamped the range and kept the game paused when the finger passed over Resume. The test profile leaves the physical output muted and never saves synthetic settings.
+
+The generated PCM peak was 26,270, below the signed 16-bit ceiling of 32,767. The level 10 amplitude setting is 26,300 versus 1,800 at level 3, about 23.3 dB more digital gain. The play profile booted with `test=0` and read the previously saved level as `3/10`. The peak measurement covers the generated signal. Listening on the hardware is still needed to judge volume and distortion.
+
 ## Cities 2 on the JC4827W543C
 
 Two captures of 57 and 60 seconds through Arduino Maker Workshop on COM8 included 3 complete suite 7 runs. Each passed all 40 checks. Runs cut off at either end of the capture do not count. The first capture contained 21 accelerated round reports. For each report the tick count, trips, taps and score matched the desktop run for the same city, policy and starting seed. The longest reported step plus snapshot during those rounds was 322 microseconds against the 50,000 microsecond tick interval. Free heap was identical before and after every reported ten-round batch.
@@ -94,7 +102,7 @@ Cycles per call from the first capture, in order. The benchmark uses warmed inte
 | Draw a 20-pixel row | 100, 139 |
 | Scalar baseline on the same rows | 137, 166 |
 
-## Play build
+## Cities 2 play build
 
 The play profile used 1,885,224 of 3,145,728 application bytes and 53,032 of 327,680 bytes of static RAM. These figures exclude runtime allocations. The linker map contained `tj_step`, `tj_reserve`, `tj_copy`, `tj_sprite` and `tj_turn`. The test driver and scalar benchmark were absent. After the verified upload on COM8, the board reported Cities 2 with `test=0`, detected the GT911 at `0x5D`, initialized I²S and entered `TITLE` at tick zero.
 
@@ -123,6 +131,6 @@ These are arithmetic means of the once-per-second reports with a nonzero simulat
 These checks require the actual display and speaker. They remain open after the automated replay.
 
 1. In the play profile, choose Midtown. Tap the center light, hold, then release. Expect one switch, a brief highlight and one click if sound is on. Try all four corner junctions and verify that adjacent lights stay put.
-2. Pause and test Off and level 1. Resume, then switch lights quickly. Listen for repeated clicks, static or a warning that keeps playing after a queue clears.
+2. Pause and test Off and level 1. Drag the meter right and left. Check that one tap on the bar leaves the level unchanged. Step upward with + to check the louder levels, then use − or Off. Confirm that dragging across Resume leaves the game paused. Listen for distortion and check the saved level after restart.
 3. Use Pause → Cities to open Montréal. Check the small orange indicators, queue badges, work lights and the boat as it disappears beneath the bridge. Confirm that vehicles stay away from the barricades.
 4. Finish a scored round. Compare the result with the record in the pause menu after a retry. Power cycle and check the city's record and volume again. Switch cities and confirm the records remain separate.

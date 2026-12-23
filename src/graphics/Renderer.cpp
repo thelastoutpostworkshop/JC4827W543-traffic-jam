@@ -175,7 +175,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     }
     if (!changed.full && s.mode!=Mode::Running && lastLevel==s.volume &&
         lastHighlight==highlight && f.tick==last.tick) return image;
-    if (lastLevel!=s.volume && s.mode==Mode::Paused) mark(175,134,200,8);
+    if (lastLevel!=s.volume && s.mode==Mode::Paused) mark(VolumeBar::Left-5,107,157,24);
     if (lastCountdown!=f.countdown || (f.countdown && f.overloaded!=oldOverload))
         mark(140,170,200,32);
     oldOverload=f.overloaded;
@@ -274,8 +274,21 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     } else if (s.mode==Mode::Paused) {
         blit(64,31,352,210,pausePanel,352);
         number(268,144,s.best,true);
-        for (int y=136;y<139;++y)
-            for (int i=0;i<24;++i) image[y*Width+190+48*s.volume+i]=0x6fb9;
+        number(VolumeBar::Number,110,s.volume,true);
+        for (int i=0;i<s.volume;++i) {
+            const int x=VolumeBar::Left+VolumeBar::Step*i+1;
+            for (int y=0;y<16;++y) {
+                const int inset=(y==0 || y==15) ? 1 : 0;
+                for (int dx=inset;dx<9-inset;++dx)
+                    image[(VolumeBar::Top+y)*Width+x+dx]=0x67b8;
+            }
+        }
+        // A bright thumb makes the drag target visible at either endpoint.
+        const int thumb=VolumeBar::Left+VolumeBar::Step*s.volume;
+        for (int y=-11;y<=11;++y) {
+            const int n=(y==-11 || y==11) ? 1 : (y==-10 || y==10) ? 2 : 3;
+            for (int dx=-n;dx<=n;++dx) image[(119+y)*Width+thumb+dx]=0xffff;
+        }
     } else if (s.mode==Mode::Finished) {
         blit(64,21,352,230,endPanel,352);
         blit(283,35,112,32,ratingBadges+rating(f.score,s.city)*112*32,112);

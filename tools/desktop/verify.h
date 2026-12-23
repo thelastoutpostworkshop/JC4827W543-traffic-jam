@@ -70,8 +70,11 @@ int main(int argc,char** argv) {
             if (i==175) {
                 s.mode=Mode::Paused;
                 draw(s,"pause.bin");
-                s.volume=3;
-                draw(s);
+                const uint8_t levels[]={10,9,0};
+                for (auto level:levels) {
+                    s.volume=level;
+                    draw(s);
+                }
                 s.mode=Mode::Running;
             }
             if (s.frame.over) break;

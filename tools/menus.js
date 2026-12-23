@@ -1,5 +1,5 @@
 // Native-size menu artwork for paint.js. Only the rating strip, numeric
-// readouts, and selected volume marker change when these panels are open.
+// readouts, and volume meter change when these panels are open.
 module.exports = async function menus({ start, add, box, centered, label, button, bake }) {
   const mint = '65f6c7', pale = 'c6e0f4', navy = '10273f';
   function path(d, fill, stroke, width = 1, opacity = 1) {
@@ -178,13 +178,17 @@ module.exports = async function menus({ start, add, box, centered, label, button
   panel(210);
   for (const x of [24, 33]) box(x, 21, 5, 19, 2, mint);
   label(49, 39, 'Paused', 23, 'ffffff', 700);
-  label(23, 61, 'Tap a junction to switch its lights', 13, pale, 500);
-  label(23, 95, 'Sound', 15);
-  for (let i = 0; i < 4; ++i) {
-    const cx = 138 + 48 * i;
-    box(cx - 21, 72, 42, 31, 12, '2b4a66');
-    centered(cx, 93, ['Off', '1', '2', '3'][i], 14);
-  }
+  label(23, 61, 'Slide the volume bar left or right', 13, pale, 500);
+  // The ten meter segments and level number are overlaid by Renderer.cpp.
+  box(16, 70, 58, 36, 14, '2b4a66');
+  path('M23 85H26L31 81V95L26 91H23Z', pale);
+  path('M34 86L38 90M38 86L34 90', null, pale, 1.5);
+  centered(55, 93, 'Off', 13);
+  box(80, 70, 42, 36, 14, '2b4a66');
+  path('M95 88H107', null, mint, 2.6);
+  for (let i = 0; i < 10; ++i) box(129 + 12 * i, 80, 9, 16, 2, '395d78');
+  box(288, 70, 46, 36, 14, '2b4a66');
+  path('M305 88H317M311 82V94', null, mint, 2.6);
   centered(135, 127, 'Best', 13, pale);
   button(16, 146, 96, 45, 'Cities');
   button(120, 146, 96, 45, 'Restart');

@@ -17,12 +17,20 @@ struct Screen {
 };
 struct Point { int16_t x, y; };
 
+// Absolute positions of the meter in the pause artwork (tools/menus.js).
+namespace VolumeBar {
+constexpr int Left=192, Step=12, Top=111, Number=332;
+constexpr int DragLeft=188, DragRight=350;
+inline bool inRow(Point p) { return p.y>=94 && p.y<142; }
+}
+
 // A last tap on a bottom-row junction must not activate an overlapping
 // results button before the result has reached the LCD.
 struct Command {
     Point point;
     Mode visible;
     City city;
+    int8_t volumeDelta=0;
     bool applies(const Screen& current) const {
         return city==current.city && (visible==current.mode ||
             (visible==Mode::Ready && current.mode==Mode::Running));
@@ -40,10 +48,31 @@ inline int junction(Point p) {
 
 // Only the first contact of a press counts, even if it slides to a new light.
 struct TouchFilter {
-    bool held = false;
+    bool held = false, dragging = false;
+    int anchor=0;
     bool pressed(bool down) {
         const bool edge = down && !held;
         held = down;
         return edge;
+    }
+
+    // Only a press that began on the paused meter can adjust volume.
+    // Keep the offset within a step, so small movements add up without
+    // jitter changing the level. Passing over another button never taps it.
+    bool sample(bool down,Point p,Mode mode,City city,Command& out) {
+        const bool first=pressed(down);
+        if (!down) { dragging=false; return false; }
+        if (first) {
+            dragging=mode==Mode::Paused && VolumeBar::inRow(p) &&
+                     p.x>=VolumeBar::DragLeft && p.x<VolumeBar::DragRight;
+            anchor=p.x;
+            if (!dragging) { out={p,mode,city}; return true; }
+        }
+        if (!dragging || mode!=Mode::Paused) return false;
+        const int steps=(p.x-anchor)/VolumeBar::Step;
+        if (!steps) return false;
+        anchor+=steps*VolumeBar::Step;
+        out={p,mode,city,int8_t(steps)};
+        return true;
     }
 };

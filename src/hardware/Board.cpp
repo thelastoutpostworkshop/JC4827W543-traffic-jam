@@ -47,7 +47,11 @@ bool startTouch() {
 // The NS4168 plays one channel. Send the same samples to both slots.
 constexpr int SampleRate = 48000;
 constexpr int Block = SampleRate / 200; // 5 ms
-constexpr int Amplitude[] = {0, 360, 850, 1800};
+// Preserve the four original settings. Add about 3.3 dB per step above 3
+// and leave almost 2 dB of headroom below signed 16-bit full scale.
+constexpr int Amplitude[] = {0,360,850,1800,2640,3870,5680,8330,12200,17900,26300};
+static_assert(sizeof(Amplitude)/sizeof(Amplitude[0])==MaxVolume+1);
+static_assert(Amplitude[MaxVolume]<INT16_MAX);
 struct Sound {
   uint16_t pitch[3];
   int blocksPerNote;
@@ -60,6 +64,20 @@ constexpr Sound Sounds[] = {
 i2s_chan_handle_t speaker = nullptr;
 TaskHandle_t player = nullptr;
 uint8_t level = 1;
+
+// One block of a single note. The hardware replay also uses this path to
+// verify the waveform and volume range without playing loud test sounds.
+void renderBlock(int16_t* samples,const Sound& sound,int note,int offset,int peak) {
+  const int length = sound.blocksPerNote * Block;
+  const float step = 6.28318531f * sound.pitch[note] / SampleRate;
+  for (int i=0;i<Block;++i) {
+    const int t=offset+i;
+    // Five-millisecond attack and a soft decay to zero at each note end.
+    const float gain = t < Block ? float(t)/Block : float(length-1-t)/(length-1-Block);
+    const int16_t sample=int16_t(peak*gain*sinf(step*t));
+    samples[2*i]=samples[2*i+1]=sample;
+  }
+}
 
 // The task sleeps when idle. DMA clears played samples to keep the speaker
 // silent. A newer command can interrupt playback at the next block boundary.
@@ -85,16 +103,7 @@ void playSounds(void *) {
       continue;
     }
     const int first = block % sound->blocksPerNote * Block;
-    const int length = sound->blocksPerNote * Block;
-    const float step = 6.28318531f * sound->pitch[note] / SampleRate;
-    for (int i = 0; i < Block; ++i) {
-      const int t = first + i;
-      // Five-millisecond attack and a soft decay to zero at each note end.
-      const float gain = t < Block ? float(t) / Block :
-                         float(length - 1 - t) / (length - 1 - Block);
-      const int16_t sample = int16_t(peak * gain * sinf(step * t));
-      samples[2 * i] = samples[2 * i + 1] = sample;
-    }
+    renderBlock(samples,*sound,note,first,peak);
     size_t sent = 0;
     if (i2s_channel_write(speaker, samples, sizeof(samples), &sent, 50) != ESP_OK ||
         sent != sizeof(samples)) {
@@ -228,7 +237,39 @@ void cue(uint8_t id) {
 }
 
 void volume(uint8_t value) {
-  level = value > 3 ? 3 : value;
+  level = value > MaxVolume ? MaxVolume : value;
   if (!level && player) xTaskNotify(player, 0, eSetValueWithOverwrite);
 }
+
+#if TJ_TEST
+bool audioRangeTest() {
+  int16_t samples[Block*2];
+  int previous=-1;
+  for (unsigned v=0;v<=MaxVolume;++v) {
+    int peak=0;
+    for (const auto& sound:Sounds) {
+      for (int n=0;n<3 && sound.pitch[n];++n) {
+        int notePeak=0;
+        for (int b=0;b<sound.blocksPerNote;++b) {
+          renderBlock(samples,sound,n,b*Block,Amplitude[v]);
+          if ((!b && samples[0]) ||
+              (b+1==sound.blocksPerNote && samples[2*Block-2])) return false;
+          for (int i=0;i<Block;++i) {
+            if (samples[2*i]!=samples[2*i+1]) return false;
+            const int a=abs(int(samples[2*i]));
+            if (a>notePeak) notePeak=a;
+          }
+        }
+        if (notePeak>Amplitude[v] || notePeak*100<Amplitude[v]*95) return false;
+        if (notePeak>peak) peak=notePeak;
+      }
+    }
+    if (peak<=previous || (!v && peak)) return false;
+    previous=peak;
+  }
+  Serial.printf("AUDIO levels=%u mute=0 old=%d max=%d pcm_peak=%d\n",
+                unsigned(MaxVolume),Amplitude[3],Amplitude[MaxVolume],previous);
+  return true;
+}
+#endif
 }  // namespace Board

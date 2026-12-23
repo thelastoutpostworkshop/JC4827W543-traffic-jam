@@ -22,7 +22,15 @@ Each city has its own best score. Completed rounds below silver earn bronze. The
 - Watch the timer, completed trips, and ten-second flow percentage. Open the downstream light before releasing a long queue. Waiting vehicles outside the map also count toward delays.
 - Earn 100 points per completed trip. Each second of accumulated vehicle waiting time costs one point. The score has a floor of zero.
 - Amber badges beside entrances count vehicles waiting off-screen or hidden by the top bar. A **Gridlock** warning means traffic has stopped clearing. An **Overload** warning means at least 64 vehicles are waiting. Get cars through the junctions and bring the backlog below 64 before the countdown expires.
-- Tap pause in the upper right to change the speaker level, return to Cities, restart, or resume. Returning to Cities discards the current round. A retry starts with the same arrival schedule. The best score from completed rounds is saved on the board and appears on the pause and results screens.
+- Tap pause in the upper right to adjust sound, return to Cities, restart, or resume. Returning to Cities discards the current round. A retry starts with the same arrival schedule. The best score from completed rounds is saved on the board and appears on the pause and results screens.
+
+### Speaker volume
+
+In **Pause**, place a finger on the meter and slide right to raise the volume or left to lower it. The level changes relative to your starting point. Use **−** and **+** for single steps or **Off** to mute. The game previews changes and remembers the setting after you lift your finger. Levels 1–3 retain their original amplitudes and levels 4–10 provide extra range.
+
+![Rendered pause control with the volume set to 7](docs/volume.png)
+
+### Results
 
 The results screen shows your medal, trip count, score, city record, duration, flow across the whole round and the longest continuous wait, rounded up to a second. The flow indicator during play covers only the last ten seconds.
 

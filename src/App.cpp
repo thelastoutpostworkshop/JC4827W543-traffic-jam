@@ -22,7 +22,11 @@ Mode painted=Mode::Title;
 City paintedCity=City::Midtown;
 int highlight = -1;
 uint32_t clearAt = 0;
+uint8_t activeLevel = 1;
+#if !TJ_TEST
 uint8_t savedLevel = 1;
+uint32_t volumeChanged = 0, lastPreview = 0;
+#endif
 
 // This state is private to the simulation task after initialization.
 Game game;
@@ -43,7 +47,9 @@ void restart() {
     game.snapshot(state.frame);
 }
 
-void handle(Point p) {
+void handle(const Command& input) {
+    if (!input.applies(state)) return;
+    const Point p=input.point;
     if (state.mode==Mode::Title) {
         if (p.y>=68 && p.y<264 && p.x>=12 && p.x<468) {
             state.city=p.x<240 ? City::Midtown : City::Montreal;
@@ -55,8 +61,13 @@ void handle(Point p) {
             else restart();
         }
     } else if (state.mode==Mode::Paused) {
-        if (p.y>=94 && p.y<142 && p.x>=178 && p.x<370) {
-            state.volume=(p.x-178)/48;
+        if (input.volumeDelta) {
+            const int next=int(state.volume)+input.volumeDelta;
+            state.volume=next<0 ? 0 : next>Board::MaxVolume ? Board::MaxVolume : next;
+        } else if (VolumeBar::inRow(p) && p.x>=74 && p.x<406) {
+            if (p.x<140) state.volume=0;
+            else if (p.x<VolumeBar::DragLeft && state.volume) --state.volume;
+            else if (p.x>=VolumeBar::DragRight && state.volume<Board::MaxVolume) ++state.volume;
         } else if (p.y>=170 && p.y<231 && p.x>=72 && p.x<408) {
             if (p.x<180) state.mode=Mode::Title;
             else if (p.x<288) restart();
@@ -84,7 +95,9 @@ void check(const char* name, bool pass) {
     Serial.printf("CASE run=%u %s %s tick=%u\n",run,name,pass?"PASS":"FAIL",state.frame.tick);
 }
 void inject(bool down,int x,int y) {
-    if(synthetic.pressed(down)) handle({int16_t(x),int16_t(y)});
+    Command input;
+    if (synthetic.sample(down,{int16_t(x),int16_t(y)},state.mode,state.city,input))
+        handle(input);
 }
 void click(int x,int y) { inject(true,x,y); inject(false,x,y); }
 // Accelerated rounds use the live press filter and handler. Keep their frames
@@ -168,10 +181,11 @@ void replay(int i) {
         ++run;
         cases=failed=0;
         state.city=City::Midtown;
-        Serial.printf("BEGIN build=cities-2 suite=7 run=%u seed=%u\n",run,Seed);
+        Serial.printf("BEGIN build=cities-3 suite=8 run=%u seed=%u\n",run,Seed);
         restart();
         state.volume=0;
         state.healthy=true;
+        check("audio-range",Board::audioRangeTest());
         check("assembly",tj_selftest());
         check("cycles",tj_bench());
         check("turn-kernel",turnSelfTest());
@@ -205,8 +219,42 @@ void replay(int i) {
     }
     if(i==78) check("all-nine",state.taps==9);
     if(i==85) {savedTick=state.frame.tick;click(457,21);}
-    if(i==90) {check("paused",state.mode==Mode::Paused && state.frame.tick==savedTick);click(256,128);}
-    if(i==93) {check("sound-level",state.volume==1);click(201,128);click(342,194);}
+    if (i==90) {
+        check("paused",state.mode==Mode::Paused && state.frame.tick==savedTick);
+        click(250,119); // A tap must not jump to the middle.
+        click(164,119); // Lower limit.
+        bool ok=state.volume==0;
+        for (int n=1;n<=10;++n) { click(375,119); ok &= state.volume==n; }
+        click(375,119);
+        ok &= state.volume==10;
+        click(164,119);
+        ok &= state.volume==9;
+        click(105,119);
+        check("sound-level",ok && !state.volume);
+        inject(true,195,119);
+        inject(true,205,119); // Below the drag threshold.
+    }
+    if (i==91) {
+        bool ok=state.volume==0;
+        inject(true,231,119);
+        ok &= state.volume==3;
+        inject(true,315,119);
+        ok &= state.volume==10;
+        inject(true,375,191); // Dragging over Resume must never trigger it.
+        ok &= state.mode==Mode::Paused && state.volume==10;
+        state.healthy &= ok;
+    }
+    if (i==92) {
+        inject(true,363,119);
+        state.healthy &= state.volume==9;
+    }
+    if (i==93) {
+        inject(true,210,119);
+        inject(false,210,119);
+        check("volume-drag",state.healthy && !state.volume && state.mode==Mode::Paused &&
+              state.frame.tick==savedTick && !synthetic.dragging);
+        click(342,194);
+    }
     if(i==100) check("resume",state.mode==Mode::Running && state.frame.tick>savedTick && !state.volume);
     if(i==139) {
         check("visible-turns",state.frame.leftTurns+state.frame.rightTurns>0);
@@ -237,7 +285,7 @@ void replay(int i) {
     if (i==295) {
         check("mtl-played",state.taps==4 && state.mode==Mode::Running &&
               state.healthy && game.valid() && state.frame.tick==77);
-        Serial.printf("END build=cities-2 run=%u expected=40 cases=%d passed=%d failed=%d\n",
+        Serial.printf("END build=cities-3 run=%u expected=42 cases=%d passed=%d failed=%d\n",
                       run,cases,cases-failed,failed);
     }
 }
@@ -253,7 +301,7 @@ void simulate(void*) {
 #else
         Command input;
         while (xQueueReceive(commands,&input,0)==pdTRUE)
-            if (input.applies(state)) handle(input.point);
+            handle(input);
 #endif
         const uint32_t start=micros();
         if(state.mode==Mode::Running) game.step();
@@ -273,9 +321,10 @@ void pollTouch() {
 #if !TJ_TEST
     Point p{};
     const bool down=Board::touch(p.x,p.y);
-    if (!finger.pressed(down)) return;
-    const Command input{p,painted,paintedCity};
+    Command input;
+    if (!finger.sample(down,p,painted,paintedCity,input)) return;
     if (xQueueSend(commands,&input,0)!=pdTRUE) return;
+    if (input.volumeDelta) return;
     if(view.mode==Mode::Running || view.mode==Mode::Ready) {
         highlight=junction(p);
         clearAt=millis()+115;
@@ -306,14 +355,24 @@ void updateView() {
     const int countdown=view.frame.countdown;
     const Mode old=view.mode;
     if(xQueueReceive(snapshots,&view,0)!=pdTRUE) return;
-    if(view.volume!=savedLevel) {
-        Board::volume(view.volume);
-        savedLevel=view.volume;
 #if !TJ_TEST
-        settings.putUChar("volume",savedLevel);
-        Board::cue(1);
-#endif
+    // Preview the drag at a comfortable cadence. Keep intermediate levels
+    // in RAM and save the last value once the finger has lifted.
+    const uint32_t now=millis();
+    if (view.volume!=activeLevel) {
+        activeLevel=view.volume;
+        Board::volume(activeLevel);
+        volumeChanged=now;
+        if (activeLevel && (!finger.dragging || now-lastPreview>=100)) {
+            Board::cue(1);
+            lastPreview=now;
+        }
     }
+    if (!finger.dragging && activeLevel!=savedLevel && now-volumeChanged>=150) {
+        settings.putUChar("volume",activeLevel);
+        savedLevel=activeLevel;
+    }
+#endif
     if(old!=Mode::Finished && view.mode==Mode::Finished) {
         Board::cue(3);
 #if !TJ_TEST
@@ -333,22 +392,24 @@ void startTrafficJam() {
     // Drop diagnostics under backpressure instead of stalling either core.
     Serial.setTxTimeoutMs(0);
     delay(250);
-    Serial.printf("Traffic Jam | Cities 2 | test=%d\n",TJ_TEST);
+    Serial.printf("Traffic Jam | Cities 3 | test=%d\n",TJ_TEST);
     if (!Board::begin() || !Renderer::begin()) return;
     snapshots=xQueueCreate(1,sizeof(Screen));
     commands=xQueueCreate(16,sizeof(Command));
     if(!snapshots || !commands) return;
 #if TJ_TEST
-    savedLevel=0;
+    activeLevel=0; // Synthetic touches never play the high-volume preview.
 #else
     if(settings.begin("traffic-jam",false)) {
         savedLevel=settings.getUChar("volume",1);
         for (int i=0;i<2;++i) records[i]=settings.getInt(district(City(i)).bestKey,0);
     }
-    if(savedLevel>3) savedLevel=1;
+    if(savedLevel>Board::MaxVolume) savedLevel=1;
+    activeLevel=savedLevel;
 #endif
-    Board::volume(savedLevel);
-    state.volume=savedLevel;
+    Board::volume(activeLevel);
+    state.volume=activeLevel;
+    Serial.printf("[audio] volume=%u/%u\n",unsigned(activeLevel),unsigned(Board::MaxVolume));
     state.healthy=true;
     restart();
     state.mode=Mode::Title;

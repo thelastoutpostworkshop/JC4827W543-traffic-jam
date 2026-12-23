@@ -1,6 +1,6 @@
 # Traffic Jam
 
-*Every second counts. Every light matters.*
+[Version 1.0.0 · Installation and release notes](RELEASE.md)
 
 Pick a city and control its traffic lights on the JC4827W543C. Give drivers a clear route through the next block before you release the queue behind them.
 
@@ -16,7 +16,17 @@ When the game starts, watch for the taxi in Midtown, traffic on the Montréal br
 | Montréal | Work crews have closed both outer bridges. Keep the middle crossing open long enough for traffic diverting from the side streets. | 5,000 | 10,000 |
 | Paris | Meter six boulevards feeding the roundabout at the Arc de Triomphe. Keep the exits clear for cars already on the circle. | 12,000 | 24,000 |
 
-Completed rounds below silver earn bronze. Tap anywhere on a card, including its score, to open that city. Tap a junction to start the clock.
+Completed rounds below silver earn bronze. Tap anywhere on a card, including its score, to open that city. The first time you choose a city, you can practice before starting the clock.
+
+### Your first light
+
+![Tap the practice junction to change its green arrows](docs/guide-lights.png)
+
+Tap the practice junction as often as you like. Use **Next** to learn the [emergency route](docs/guide-rescue.png) and [scoring rules](docs/guide-score.png). **Skip** or **Done** takes you to your chosen city. Tap a real light to start the round.
+
+The board remembers that you’ve seen the guide. You can reopen it with **Help** on the city screen or in **Pause**. Closing Help returns you to the same menu. During a round, your traffic, weather and emergency timer stay frozen until you resume.
+
+The early waves leave a little more time between arrivals. The extra spacing gradually disappears by 01:20.
 
 ![Montréal with one open crossing, two work sites, and approaching traffic](docs/montreal.png)
 
@@ -56,7 +66,7 @@ Rain sounds follow the speaker setting and fade under sirens and alerts.
 
 ![Traffic circulating around the Arc de Triomphe in Paris](docs/paris.png)
 
-Tap any of the **six lights** to start. Each light switches between a boulevard leading to the Arc and a north–south street. The slanted chevrons match the direction of the diagonal roads.
+Tap any of the **six lights** to start. Each light switches between a boulevard leading to the Arc and a north–south street. The slanted chevrons match the direction of the diagonal roads. From 01:00 the busier pair shifts every 30 seconds between the northern, middle and southern boulevards.
 
 - **Open the exit first.** If you see a queue between the circle and a light, give that boulevard a green. This makes room for new arrivals bound for the same exit.
 - Watch the yield markings. Drivers wait for a gap, travel counterclockwise and blink right before leaving. The circle has no traffic light.
@@ -88,9 +98,9 @@ In **Pause**, place a finger on the meter and slide right to raise the volume or
 
 ### Results
 
-The results screen shows your medal, trip count, score, city record, duration, flow across the whole round and the longest continuous wait, rounded up to a second. The **On time** row shows how many calls you answered before the deadline and how many bonus points you earned. The flow indicator during play covers only the last ten seconds.
+Beat the previous city record to earn the **New best score!** banner. A tie leaves the record unchanged. The results screen shows your medal, trip count, score, city record, duration, flow across the whole round and the longest continuous wait, rounded up to a second. The **On time** row shows how many calls you answered before the deadline and how many bonus points you earned. The flow indicator during play covers only the last ten seconds.
 
-![Midtown results with three on-time responses and a 1,500-point bonus](docs/results.png)
+![Midtown results with four on-time responses, a 2,000-point bonus and a new best score](docs/results.png)
 
 ## Midtown routes
 
@@ -127,9 +137,12 @@ To regenerate the menu assets, run these commands from the sketch root. The imag
 
 ```sh
 node tools/intro-cars.js
+node tools/guide.js
 node tools/about.js
 node tools/street.js
 ```
+
+The [guide generator](tools/guide.js) packs the three pages and the alternate practice light into `src/graphics/Guide.h`. Run it with `--preview` to export PNGs. After changing [the firmware version](src/Version.h), regenerate the About page.
 
 The [street recording](tools/street.wav) was generated with Sound for this game, filtered and leveled for the board, then stored as 16 kHz mono audio. The [encoder](tools/street.js) compresses it to one byte per sample. The [About page generator](tools/about.js) uses the same [portrait](tools/portrait.webp) as the workshop website.
 

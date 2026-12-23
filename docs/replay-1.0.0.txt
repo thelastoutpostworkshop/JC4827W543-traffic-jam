@@ -1,0 +1,170 @@
+BEGIN build=1.0.0 suite=14 run=1 seed=4827543
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=29.9 sim_us=0 draw_us=584 submit_us=1755 lcd_us=1360 heap=213112 psram=8388608
+AUDIO levels=10 mute=0 old=1800 max=26300 pcm_peak=26270
+CASE run=1 audio-range PASS tick=0
+CASE run=1 street-kernel PASS tick=0
+CASE run=1 intro-audio PASS tick=0
+CASE run=1 intro-clock PASS tick=0
+CASE run=1 siren-kernel PASS tick=0
+EFFECTS sirens=3 cues=5 mixed_peak=22599
+CASE run=1 effects PASS tick=0
+CASE run=1 assembly PASS tick=0
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=4 submit_us=6 lcd_us=0 heap=213112 psram=8388608
+CASE run=1 blend PASS tick=0
+CASE run=1 weather PASS tick=0
+RAIN gain=6164 mixed_peak=25511 mute=0 release=0
+CASE run=1 rain-audio PASS tick=0
+CASE run=1 incident-routes PASS tick=0
+CASE run=1 response PASS tick=0
+CYCLES median=5x64 step100=1521 reserve1=27 turn1=55 copy480=639 sprite20=100 scalar20=137
+CASE run=1 cycles PASS tick=0
+CASE run=1 turn-kernel PASS tick=0
+CASE run=1 orbit PASS tick=0
+CASE run=1 paris-routes PASS tick=0
+CASE run=1 routes PASS tick=0
+CASE run=1 detour PASS tick=0
+CASE run=1 traffic PASS tick=0
+CASE run=1 turn-clearance PASS tick=0
+CASE run=1 rush PASS tick=0
+CASE run=1 green-wave PASS tick=0
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=6 submit_us=7 lcd_us=0 heap=213112 psram=8388608
+CASE run=1 gridlock PASS tick=0
+DRIVE city=0 policy=0 ticks=1412 trips=5 score=0 taps=1 peak=63 max_us=290 calls=2 rescues=0 detours=17
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=4 submit_us=6 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=0 policy=1 ticks=1671 trips=16 score=0 taps=3 peak=56 max_us=248 calls=2 rescues=0 detours=18
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=6 submit_us=6 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=0 policy=2 ticks=3861 trips=192 score=14271 taps=194 peak=82 max_us=344 calls=3 rescues=2 detours=31
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=6 submit_us=6 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=0 policy=3 ticks=4141 trips=212 score=16027 taps=199 peak=71 max_us=365 calls=4 rescues=4 detours=33
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=6 submit_us=7 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=0 policy=3 ticks=4141 trips=212 score=16027 taps=199 peak=71 max_us=362 calls=4 rescues=4 detours=33
+CASE run=1 driver PASS tick=4141
+CASE run=1 balance PASS tick=4141
+CASE run=1 deterministic PASS tick=4141
+CASE run=1 midtown-calls PASS tick=4141
+CASE run=1 mtl-selected PASS tick=0
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=6 submit_us=7 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=1 policy=0 ticks=1749 trips=14 score=0 taps=1 peak=40 max_us=197 calls=2 rescues=1 detours=4
+DRIVE city=1 policy=1 ticks=1696 trips=9 score=0 taps=6 peak=48 max_us=189 calls=2 rescues=0 detours=2
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=5 submit_us=6 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=1 policy=2 ticks=3434 trips=119 score=7118 taps=172 peak=56 max_us=273 calls=4 rescues=1 detours=17
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=6 submit_us=6 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=1 policy=3 ticks=3878 trips=151 score=11106 taps=164 peak=52 max_us=277 calls=4 rescues=4 detours=14
+CASE run=1 mtl-drive PASS tick=3878
+CASE run=1 stale-tap PASS tick=3878
+CASE run=1 mtl-retry PASS tick=0
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=6 submit_us=6 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=1 policy=3 ticks=3878 trips=151 score=11106 taps=164 peak=52 max_us=289 calls=4 rescues=4 detours=14
+CASE run=1 mtl-repeat PASS tick=3878
+CASE run=1 port-calls PASS tick=3878
+CASE run=1 city-return PASS tick=3878
+CASE run=1 mtl-best PASS tick=0
+CASE run=1 paris-selected PASS tick=0
+DRIVE city=2 policy=0 ticks=1550 trips=8 score=0 taps=1 peak=50 max_us=153 calls=2 rescues=1 detours=1
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=5 submit_us=7 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=2 policy=1 ticks=3209 trips=100 score=5469 taps=3 peak=37 max_us=119 calls=4 rescues=3 detours=9
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=7 submit_us=8 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=2 policy=2 ticks=5521 trips=311 score=24155 taps=277 peak=74 max_us=264 calls=4 rescues=1 detours=13
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=9 submit_us=8 lcd_us=0 heap=213112 psram=8388608
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=8 submit_us=8 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=2 policy=3 ticks=5639 trips=316 score=25717 taps=277 peak=76 max_us=277 calls=4 rescues=4 detours=12
+CASE run=1 paris-drive PASS tick=5639
+TITLE test=1 mode=4 tick=0 cars=16 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=0 draw_us=8 submit_us=8 lcd_us=0 heap=213112 psram=8388608
+DRIVE city=2 policy=3 ticks=5639 trips=316 score=25717 taps=277 peak=76 max_us=231 calls=4 rescues=4 detours=12
+CASE run=1 paris-calls PASS tick=5639
+CASE run=1 paris-repeat PASS tick=5639
+CASE run=1 paris-best PASS tick=0
+STRESS before=213112 after=213112 min=212980 stack=5008
+CASE run=1 memory PASS tick=0
+CASE run=1 title PASS tick=0
+CASE run=1 card-records PASS tick=0
+RECORDS midtown=16027 montreal=11106 paris=25717
+CASE run=1 guide-first PASS tick=0
+GUIDE test=1 mode=6 tick=0 cars=12 waiting=0 pending=0 flow=100 trips=0 taps=0 entries=2 exits=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=17 draw_us=311 submit_us=1763 lcd_us=1361 heap=213112 psram=8388608
+CASE run=1 guide-practice PASS tick=0
+CASE run=1 guide-next PASS tick=0
+CASE run=1 guide-back PASS tick=0
+GUIDE test=1 mode=6 tick=0 cars=12 waiting=0 pending=0 flow=100 trips=0 taps=0 entries=2 exits=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=16 draw_us=930 submit_us=5278 lcd_us=4092 heap=213112 psram=8388608
+CASE run=1 guide-done PASS tick=0
+CASE run=1 guide-once PASS tick=0
+CASE run=1 guide-help PASS tick=0
+CASE run=1 guide-skip PASS tick=0
+CASE run=1 intro-replay PASS tick=0
+CASE run=1 about PASS tick=0
+ABOUT test=1 mode=5 tick=0 cars=13 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=27.1 sim_us=47 draw_us=2215 submit_us=6397 lcd_us=7671 heap=213112 psram=8388608
+ABOUT test=1 mode=5 tick=0 cars=13 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=31.9 sim_us=13 draw_us=2 submit_us=5 lcd_us=0 heap=213112 psram=8388608
+CASE run=1 records-back PASS tick=0
+CASE run=1 about-back PASS tick=0
+CASE run=1 intro-stop PASS tick=0
+CASE run=1 intro-skip PASS tick=0
+CASE run=1 choose PASS tick=0
+CASE run=1 medals PASS tick=0
+CASE run=1 mapping PASS tick=0
+CASE run=1 outside PASS tick=0
+CASE run=1 hold-and-retap PASS tick=2
+MIDTOWN test=1 mode=1 tick=10 cars=16 waiting=6 pending=0 flow=71 trips=0 taps=1 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=26.4 sim_us=189 draw_us=5740 submit_us=7540 lcd_us=10687 heap=213112 psram=8388608
+CASE run=1 clearance PASS tick=13
+MIDTOWN test=1 mode=1 tick=30 cars=16 waiting=11 pending=0 flow=46 trips=0 taps=1 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=208 draw_us=6799 submit_us=1256 lcd_us=4697 heap=213112 psram=8388608
+MIDTOWN test=1 mode=1 tick=50 cars=18 waiting=11 pending=0 flow=42 trips=0 taps=1 left=0 right=2 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=212 draw_us=6804 submit_us=1203 lcd_us=4461 heap=213112 psram=8388608
+CASE run=1 opposing-green PASS tick=62
+MIDTOWN test=1 mode=1 tick=70 cars=19 waiting=11 pending=0 flow=42 trips=0 taps=7 left=1 right=2 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=199 draw_us=6943 submit_us=1301 lcd_us=4879 heap=213112 psram=8388608
+CASE run=1 all-nine PASS tick=74
+CASE run=1 paused PASS tick=81
+CASE run=1 guide-paused PASS tick=81
+CASE run=1 sound-level PASS tick=81
+CASE run=1 volume-drag PASS tick=81
+MIDTOWN test=1 mode=1 tick=82 cars=18 waiting=11 pending=0 flow=40 trips=1 taps=9 left=1 right=2 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=26.9 sim_us=193 draw_us=8077 submit_us=4619 lcd_us=5948 heap=213112 psram=8388608
+CASE run=1 resume PASS tick=88
+MIDTOWN test=1 mode=1 tick=103 cars=23 waiting=6 pending=0 flow=49 trips=1 taps=9 left=1 right=2 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.6 sim_us=224 draw_us=6836 submit_us=1990 lcd_us=7459 heap=213112 psram=8388608
+MIDTOWN test=1 mode=1 tick=123 cars=25 waiting=9 pending=0 flow=53 trips=1 taps=9 left=1 right=4 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=226 draw_us=7151 submit_us=2009 lcd_us=7655 heap=213112 psram=8388608
+CASE run=1 visible-turns PASS tick=127
+CASE run=1 invariants PASS tick=127
+CASE run=1 restart PASS tick=0
+CASE run=1 peak-start PASS tick=0
+MIDTOWN test=1 mode=1 tick=13 cars=102 waiting=88 pending=0 flow=12 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=28.7 sim_us=471 draw_us=10424 submit_us=5128 lcd_us=8521 heap=213112 psram=8388608
+MIDTOWN test=1 mode=1 tick=34 cars=102 waiting=91 pending=0 flow=12 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=594 draw_us=13170 submit_us=1617 lcd_us=5911 heap=213112 psram=8388608
+CASE run=1 peak-run PASS tick=53
+TITLE test=1 mode=4 tick=53 cars=102 waiting=88 pending=0 flow=13 trips=0 taps=0 left=0 right=1 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=28.4 sim_us=198 draw_us=13298 submit_us=3453 lcd_us=7968 heap=213112 psram=8388608
+CASE run=1 live-city PASS tick=0
+MONTREAL test=1 mode=0 tick=0 cars=13 waiting=0 pending=0 flow=100 trips=0 taps=0 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=24.5 sim_us=13 draw_us=7958 submit_us=2107 lcd_us=1636 heap=213112 psram=8388608
+MONTREAL test=1 mode=1 tick=20 cars=13 waiting=6 pending=0 flow=73 trips=0 taps=2 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=28.7 sim_us=193 draw_us=6906 submit_us=3612 lcd_us=7999 heap=213112 psram=8388608
+MONTREAL test=1 mode=1 tick=40 cars=15 waiting=6 pending=0 flow=64 trips=0 taps=3 left=0 right=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=195 draw_us=6770 submit_us=1417 lcd_us=5464 heap=213112 psram=8388608
+MONTREAL test=1 mode=1 tick=60 cars=16 waiting=6 pending=0 flow=63 trips=0 taps=4 left=0 right=1 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=238 draw_us=6904 submit_us=1534 lcd_us=5988 heap=213112 psram=8388608
+CASE run=1 mtl-played PASS tick=77
+DISPATCH run=1 tick=240 block=0 unit=1 seconds=30
+MONTREAL test=1 mode=1 tick=243 cars=21 waiting=17 pending=0 flow=45 trips=3 taps=4 left=0 right=6 unit=1 block=0 calls=1 rescues=0 sky=0 rain=0 fps=30.0 sim_us=224 draw_us=7311 submit_us=1448 lcd_us=5780 heap=213112 psram=8388608
+MONTREAL test=1 mode=1 tick=263 cars=20 waiting=17 pending=0 flow=41 trips=4 taps=4 left=0 right=7 unit=1 block=0 calls=1 rescues=0 sky=4 rain=0 fps=29.9 sim_us=211 draw_us=14538 submit_us=2539 lcd_us=9512 heap=213112 psram=8388608
+CASE run=1 dispatch-live PASS tick=273
+MONTREAL test=1 mode=2 tick=273 cars=20 waiting=17 pending=0 flow=39 trips=4 taps=4 left=0 right=7 unit=1 block=0 calls=1 rescues=0 sky=6 rain=0 fps=28.9 sim_us=21 draw_us=8755 submit_us=3159 lcd_us=6583 heap=213112 psram=8388608
+CASE run=1 dispatch-pause PASS tick=273
+MONTREAL test=1 mode=1 tick=293 cars=20 waiting=17 pending=0 flow=35 trips=4 taps=4 left=0 right=7 unit=1 block=0 calls=1 rescues=0 sky=10 rain=0 fps=28.5 sim_us=320 draw_us=14458 submit_us=4271 lcd_us=10656 heap=213112 psram=8388608
+MONTREAL test=1 mode=1 tick=313 cars=21 waiting=19 pending=0 flow=30 trips=4 taps=4 left=0 right=7 unit=1 block=0 calls=1 rescues=0 sky=14 rain=0 fps=30.0 sim_us=332 draw_us=14098 submit_us=2321 lcd_us=8767 heap=213112 psram=8388608
+CASE run=1 dispatch-resume PASS tick=313
+CASE run=1 dispatch-reset PASS tick=0
+CASE run=1 paris-island PASS tick=0
+PARIS test=1 mode=1 tick=1 cars=12 waiting=0 pending=0 flow=100 trips=0 taps=1 entries=2 exits=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=20.7 sim_us=104 draw_us=10887 submit_us=7536 lcd_us=5906 heap=213112 psram=8388608
+PARIS test=1 mode=1 tick=23 cars=13 waiting=6 pending=0 flow=81 trips=0 taps=4 entries=2 exits=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.7 sim_us=217 draw_us=5064 submit_us=1176 lcd_us=4371 heap=213112 psram=8388608
+PARIS test=1 mode=1 tick=43 cars=16 waiting=7 pending=0 flow=70 trips=0 taps=6 entries=2 exits=0 unit=0 block=-1 calls=0 rescues=0 sky=0 rain=0 fps=30.0 sim_us=211 draw_us=5415 submit_us=1110 lcd_us=4420 heap=213112 psram=8388608
+CASE run=1 paris-lights PASS tick=46
+CASE run=1 paris-dispatch PASS tick=200
+PARIS test=1 mode=1 tick=216 cars=23 waiting=15 pending=0 flow=58 trips=0 taps=6 entries=8 exits=4 unit=1 block=3 calls=1 rescues=0 sky=0 rain=0 fps=29.9 sim_us=244 draw_us=7865 submit_us=1098 lcd_us=4213 heap=213112 psram=8388608
+PARIS test=1 mode=1 tick=237 cars=22 waiting=16 pending=0 flow=54 trips=1 taps=6 entries=8 exits=5 unit=1 block=3 calls=1 rescues=0 sky=0 rain=0 fps=30.0 sim_us=237 draw_us=8314 submit_us=896 lcd_us=3308 heap=213112 psram=8388608
+CASE run=1 paris-live PASS tick=245
+MIDTOWN test=1 mode=1 tick=547 cars=30 waiting=15 pending=0 flow=49 trips=13 taps=21 left=9 right=12 unit=0 block=-1 calls=1 rescues=1 sky=46 rain=0 fps=22.8 sim_us=200 draw_us=19250 submit_us=3588 lcd_us=6842 heap=213112 psram=8388608
+MIDTOWN test=1 mode=1 tick=567 cars=29 waiting=19 pending=0 flow=47 trips=14 taps=21 left=9 right=12 unit=0 block=-1 calls=1 rescues=1 sky=48 rain=0 fps=29.9 sim_us=229 draw_us=13113 submit_us=3052 lcd_us=11408 heap=213112 psram=8388608
+MIDTOWN test=1 mode=1 tick=587 cars=31 waiting=20 pending=0 flow=45 trips=15 taps=21 left=9 right=12 unit=0 block=-1 calls=1 rescues=1 sky=50 rain=0 fps=30.0 sim_us=242 draw_us=13230 submit_us=2668 lcd_us=10063 heap=213112 psram=8388608
+CASE run=1 twilight PASS tick=592
+MONTREAL test=1 mode=1 tick=953 cars=28 waiting=13 pending=0 flow=51 trips=27 taps=38 left=13 right=17 unit=0 block=-1 calls=1 rescues=1 sky=96 rain=32 fps=21.4 sim_us=227 draw_us=24639 submit_us=9155 lcd_us=17562 heap=213112 psram=8388608
+MONTREAL test=1 mode=1 tick=973 cars=25 waiting=13 pending=0 flow=53 trips=30 taps=38 left=13 right=17 unit=0 block=-1 calls=1 rescues=1 sky=96 rain=32 fps=30.1 sim_us=237 draw_us=15945 submit_us=3635 lcd_us=14807 heap=213112 psram=8388608
+MONTREAL test=1 mode=1 tick=994 cars=26 waiting=16 pending=0 flow=52 trips=30 taps=38 left=13 right=17 unit=0 block=-1 calls=1 rescues=1 sky=96 rain=32 fps=29.9 sim_us=328 draw_us=15774 submit_us=3517 lcd_us=13609 heap=213112 psram=8388608
+CASE run=1 night-rain PASS tick=1000
+CASE run=1 weather-pause PASS tick=1000
+MONTREAL test=1 mode=1 tick=1001 cars=26 waiting=15 pending=1 flow=52 trips=30 taps=38 left=13 right=17 unit=0 block=-1 calls=1 rescues=1 sky=96 rain=32 fps=26.8 sim_us=185 draw_us=7156 submit_us=4841 lcd_us=7985 heap=213112 psram=8388608
+CASE run=1 weather-resume PASS tick=1010
+PARIS test=1 mode=1 tick=1961 cars=32 waiting=7 pending=0 flow=58 trips=79 taps=94 entries=58 exits=52 unit=0 block=-1 calls=2 rescues=2 sky=-20 rain=20 fps=22.7 sim_us=130 draw_us=25469 submit_us=5503 lcd_us=12342 heap=213112 psram=8388608
+PARIS test=1 mode=1 tick=1986 cars=32 waiting=8 pending=0 flow=62 trips=79 taps=94 entries=60 exits=53 unit=0 block=-1 calls=2 rescues=2 sky=-26 rain=26 fps=27.8 sim_us=346 draw_us=22367 submit_us=9224 lcd_us=23256 heap=213112 psram=8388608
+PARIS test=1 mode=1 tick=2006 cars=30 waiting=9 pending=0 flow=64 trips=81 taps=94 entries=61 exits=53 unit=0 block=-1 calls=2 rescues=2 sky=-31 rain=31 fps=29.9 sim_us=361 draw_us=21905 submit_us=7677 lcd_us=23410 heap=213112 psram=8388608
+PARIS test=1 mode=1 tick=2027 cars=32 waiting=9 pending=0 flow=65 trips=82 taps=94 entries=61 exits=54 unit=0 block=-1 calls=2 rescues=2 sky=-32 rain=32 fps=30.5 sim_us=369 draw_us=15643 submit_us=5452 lcd_us=18654 heap=213112 psram=8388608
+CASE run=1 day-rain PASS tick=2035
+CASE run=1 weather-retry PASS tick=0
+END build=1.0.0 run=1 expected=91 cases=91 passed=91 failed=0

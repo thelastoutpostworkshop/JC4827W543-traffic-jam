@@ -57,11 +57,19 @@ Rain lowers cruise speeds by up to one eighth in both traffic engines. The same 
 
 ### Opening sequence and About
 
-The cards respond to taps from the first frame. An eight-second [menu clock](src/engine/Intro.h) drives the city illustrations while the simulation is idle. The [animation](src/graphics/CityIntro.cpp) restores small bands of the original title art, moves vehicles across the roads, adds horn marks and light effects and nudges each card arrow in turn. On completion or manual stop the cards return to the original art. The Intro button lets the player replay it. Choosing a city or opening About ends playback.
+The cards respond to taps from the first frame. An eight-second [menu clock](src/engine/Intro.h) drives the city illustrations while the simulation is idle. The [animation](src/graphics/CityIntro.cpp) restores small bands of the original title art, moves vehicles across the roads, adds horn marks and light effects and nudges each card arrow in turn. On completion or manual stop the cards return to the original art. The Intro button lets the player replay it. Choosing a city or opening Help or About ends playback.
 
 The speaker task expands 80 mono samples into 240 stereo frames at a time. A 256-entry table preserves quiet engine sounds between loud horns. The assembly kernel interpolates three output frames per sample, applies the saved volume and writes both channels. When interrupted, the voice fades out in one five-millisecond block before the next cue.
 
 The About screen stores [the workshop portrait](tools/portrait.webp), a short introduction and the [Maker Tools](https://thelastoutpostworkshop.github.io/makertools/) QR code in a single compressed image. Decode it directly into the display buffer once on entry. The QR modules are four pixels wide, with at least four white modules on every side. The board can display the page offline.
+
+### First play and difficulty
+
+The [three-page guide](tools/guide.js) appears after the first city selection. Practice changes the example light without changing the prepared simulation. Skip and Done set a single saved preference. Help on the title screen returns to the title. Help in Pause returns to Pause with traffic, weather and emergency timers frozen. Commands carry the displayed page so a late Next cannot advance a second time.
+
+The [shared arrival adjustment](src/cities/District.h) spaces out the opening waves in all three districts and tapers to zero by 80 seconds. From 60 seconds Paris shifts demand to a different pair of boulevards every 30 seconds. Keep the medal thresholds, waiting penalty and rescue deadlines unchanged. Compare each change across 512 seeds and four policies per city in the [test report](docs/testing.md).
+
+The paused and finished menus dim the street using the RGB565 assembly blend. Pause compares the current score with the saved city record. A strict improvement triggers the results banner.
 
 ### Speaker feedback
 
@@ -180,6 +188,11 @@ The [hardware test suite](docs/testing.md) covers routing, spacing, signal chang
 - [x] **9. Add Paris.** Implement six signalized approaches, diagonal boulevards, a counterclockwise roundabout, responder routes, the Xtensa orbit routine and a third city record. Verify every origin and destination pair.
 - [x] **10. Change light and weather in all three cities.** Add dusk and dawn, lit landmarks, vehicle lamps, day and night showers, road reflections, changing speeds and rain audio. Verify the transitions, pause and retry.
 - [x] **11. Animate the city menu.** Play street sounds with synchronized traffic, support immediate selection, stop and replay, and offer a workshop About page with a portrait and QR code.
+- [x] **12. Teach the first round.** Offer a practice signal, an illustrated route and a scoring example, with Help available throughout the game.
+- [x] **13. Balance traffic.** Ease the opening waves, vary Paris rush traffic and measure the effect across all cities.
+- [x] **14. Polish the menus and results.** Improve contrast, compare scores and highlight a new record. Display the version in About.
+- [x] **15. Prepare the local release.** Include [installation instructions](RELEASE.md), a desktop gameplay preview tool, packaged firmware, committed source and checksums.
+- [ ] **16. Review the release on the physical display.** Finish the physical checks above and in the [test plan](docs/testing.md), including first play, saved settings after power cycling, a longer play session and the speaker mix.
 
 ## Later cities and modes
 

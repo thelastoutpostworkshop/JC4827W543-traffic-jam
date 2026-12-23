@@ -4,6 +4,8 @@
 #include "../src/testing/Driver.h"
 #include "../src/asm/Turn.h"
 #include "../src/asm/Orbit.h"
+#include "../src/asm/Blend.h"
+#include "../src/engine/Weather.h"
 #include "../src/engine/Session.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +37,7 @@ extern "C" void tj_turn(TurnPoint* out,const TurnPoint* a,uint32_t phase) {
 int main(int argc,char**argv) {
     int seeds=argc>1?atoi(argv[1]):16;
     if (seeds<=0 || seeds>10000) return 2;
+    if (!weatherTest() || !blendTest()) { fputs("Weather or RGB565 fade failed\n",stderr); return 3; }
     if (!orbitTest()) { fputs("Orbit interpolation failed\n",stderr); return 3; }
     if (!parisTest()) { fputs("Paris routing failed\n",stderr); return 3; }
     if (!trafficSelfTest() || !turnTrafficTest() || !rushTest() ||

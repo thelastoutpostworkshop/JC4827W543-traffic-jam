@@ -1,4 +1,5 @@
 #include "Game.h"
+#include "Weather.h"
 #include "../asm/Turn.h"
 #include <string.h>
 
@@ -204,6 +205,7 @@ void Game::step() {
     ++tick_;
     if (!unit_ && blocked_>=0 && tick_>=reopen_) blocked_=-1;
     updateSignals();
+    const auto weather=Weather::at(tick_);
     bool progressed = false;
 
     // Merging cars can be older or younger than cars already on that block.
@@ -227,7 +229,7 @@ void Game::step() {
         Car& c = cars_[i];
         Motion& m = motion_[i];
         m.limit = leader[i]<0 ? Far : motion_[leader[i]].pos-Gap;
-        int desired = c.cruise;
+        int desired = weather.speed(c.cruise);
         if (c.next<3) {
             const int j = junction(c.lane,c.next);
             const int at = center(c.lane,c.next);
@@ -243,7 +245,7 @@ void Game::step() {
                 const int dir = c.lane/3;
                 const bool green = s.phase==(dir&1) && !traverses(j,out,blocked_);
                 const uint32_t mask = pathMask(dir,bend);
-                if (leader[i]<0 && m.pos+c.cruise>=stop) {
+                if (leader[i]<0 && m.pos+desired>=stop) {
                     c.crossing = tj_reserve(&s.used,mask,space,green)!=0;
                     if (c.crossing) progressed = true;
                 }

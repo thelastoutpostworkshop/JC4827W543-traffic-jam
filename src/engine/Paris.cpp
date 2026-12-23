@@ -1,4 +1,5 @@
 #include "Paris.h"
+#include "Weather.h"
 #include "../asm/Orbit.h"
 #include <string.h>
 
@@ -131,6 +132,7 @@ void ParisGame::step() {
         if (s.phase!=4) { s.phase=4; s.timer=6; }
         else if (!s.used) s.phase=s.target;
     }
+    const auto weather=Weather::at(tick_);
     bool progress=false;
     // Fourteen 24-pixel slots fit on a 352-pixel lap.
     int rear[16],leader[128],slots[Lap/Slot],occupied=0,priority=-1;
@@ -154,7 +156,7 @@ void ParisGame::step() {
         const int i=rank>priority ? rank : rank==0 ? priority : rank-1;
         auto& c=cars_[i];
         auto& m=motion_[i];
-        // A slot moves at constant speed through both ramps and the ring.
+        // Apply one weather speed to every slot on both ramps and the ring.
         // No joining car can force a circulating vehicle to brake. Reject
         // the merge if its exit cannot store the entire car behind a red.
         if (c.lane<6 && m.pos==yieldLine(c.source)) {
@@ -178,7 +180,7 @@ void ParisGame::step() {
         }
         if (c.lane==Ring) {
             m.limit=Far;
-            m.speed=m.cruise=RingSpeed;
+            m.speed=m.cruise=weather.speed(RingSpeed);
             c.braking=false;
             continue;
         }
@@ -188,19 +190,20 @@ void ParisGame::step() {
         m.limit=last-Gap;
         if (c.lane<6) m.limit=smaller(m.limit,yieldLine(c.source));
         const int j=c.light();
+        const int desired=weather.speed(c.cruise);
         if (j>=0 && !c.crossing) {
             auto& s=lights_[j];
             const int center=c.center(), stop=center-Stop;
             const int space=last-center-Clear-Gap-2*Q;
             const bool green=s.phase==int(c.lane>=6 && c.lane<10);
-            if (m.pos+c.cruise>=stop && tj_reserve(&s.used,c.mask(),space,green)) {
+            if (m.pos+desired>=stop && tj_reserve(&s.used,c.mask(),space,green)) {
                 c.crossing=true;
                 progress=true;
             }
             if (!c.crossing && (!green || space<=0 || (s.used&c.mask())))
                 m.limit=smaller(m.limit,stop);
         }
-        m.cruise=smaller(c.cruise,8+(m.limit-m.pos)/4);
+        m.cruise=smaller(desired,8+(m.limit-m.pos)/4);
         c.braking=m.cruise<m.speed || m.limit<=m.pos;
     }
     tj_step(motion_,count_);
@@ -450,7 +453,7 @@ bool ParisGame::valid() const {
         if (c.lane<6 && (c.lane!=c.source || m.pos>yieldLine(c.source) ||
             (c.lane==call_.block && m.pos<Light-Stop))) return false;
         if (c.lane==Ring) {
-            if (m.speed!=RingSpeed || ++reserved[c.exit]>(c.exit%3==1 ? 2 : 3) ||
+            if (m.speed!=Weather::at(tick_).speed(RingSpeed) || ++reserved[c.exit]>(c.exit%3==1 ? 2 : 3) ||
                 m.pos>=2*Ramp+orbitLength(c.source,c.exit)) return false;
             ++ring;
         } else if (c.lane>=10 && c.lane!=10+c.exit) return false;

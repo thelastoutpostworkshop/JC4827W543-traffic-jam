@@ -5,6 +5,7 @@
 #include "../../src/graphics/Transfer.h"
 #include <string.h>
 #include "../../src/engine/Weather.h"
+#include "../../src/hardware/StreetVoice.h"
 
 extern "C" void tj_copy(uint16_t* dst, const uint16_t* src, uint32_t n) {
     memcpy(dst,src,n*2);
@@ -70,6 +71,54 @@ void draw(const Screen& s,const char* name=nullptr,int j=-1,int age=43000) {
         if (fp) fclose(fp);
     }
 }
+// Use the firmware mixer and renderer for the whole startup sequence.
+// Raw exports can be muxed with ffmpeg without recording a physical display.
+void verifyIntro(Screen& s) {
+    if (!streetTest() || !introAudioTest()) ++errors;
+    if (exportFrames) {
+        FILE* raw=fopen("intro.pcm","wb");
+        if (!raw) { ++errors; return; }
+        StreetVoice voice;
+        voice.start();
+        int16_t samples[StreetVoice::Frames*2];
+        while (voice.active()) {
+            voice.render(samples,26300,false);
+            if (fwrite(samples,sizeof(samples),1,raw)!=1) ++errors;
+        }
+        fclose(raw);
+    }
+    static uint16_t idle[480*272];
+    memcpy(idle,lcd,sizeof(idle));
+    s.intro.toggle(s.stamp);
+    FILE* video=exportFrames ? fopen("intro.rgb565","wb") : nullptr;
+    if (exportFrames && !video) ++errors;
+    bool moved[3]{};
+    for (unsigned frame=0;frame<240;++frame) {
+        draw(s,nullptr,-1,frame*1000000u/30);
+        if (Renderer::damage().full) ++errors;
+        if (video && fwrite(lcd,sizeof(lcd),1,video)!=1) ++errors;
+        for (int c=0;c<3;++c) for (int y=69;y<181 && !moved[c];++y) {
+            const int i=y*480+18+c*152;
+            moved[c]=memcmp(lcd+i,idle+i,140*2)!=0;
+        }
+    }
+    if (video) fclose(video);
+    draw(s,nullptr,-1,8000000);
+    if (!moved[0] || !moved[1] || !moved[2] || memcmp(lcd,idle,sizeof(lcd))) ++errors;
+    draw(s,nullptr,-1,9000000);
+    if (tx.count) ++errors;
+    s.intro.toggle(s.stamp+9000000);
+    draw(s,nullptr,-1,9600000);
+    s.intro.enabled=false;
+    s.mode=Mode::About;
+    draw(s,"about.bin");
+    if (!Renderer::damage().full || !memcmp(lcd,idle,sizeof(lcd))) ++errors;
+    draw(s);
+    if (tx.count) ++errors;
+    s.mode=Mode::Title;
+    draw(s);
+    if (memcmp(lcd,idle,sizeof(lcd))) ++errors;
+}
 }
 
 int main(int argc,char** argv) {
@@ -83,6 +132,7 @@ int main(int argc,char** argv) {
     s.stamp=100000;
     s.mode=Mode::Title;
     draw(s,"title.bin");
+    verifyIntro(s);
     for (int city=0;city<CityCount;++city) {
         s.city=City(city);
         s.best=0;

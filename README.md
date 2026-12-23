@@ -6,6 +6,8 @@ Pick a city and control its traffic lights on the JC4827W543C. Give drivers a cl
 
 ![Traffic Jam city selection screen rendered from the firmware](docs/cities.png)
 
+When the game starts, watch for the taxi in Midtown, traffic on the Montréal bridge and glints on the Eiffel Tower. The opening street sounds and animation last eight seconds. Tap **Intro** to stop or replay them. You can choose a city immediately. Returning to the menu leaves the intro off. The saved volume setting applies here too, and the animation works on mute.
+
 | City | The challenge | Silver | Gold |
 | --- | --- | ---: | ---: |
 | Midtown | Three bridges carry the New York rush hour. Coordinate adjacent greens to clear each avenue. | 8,000 | 18,000 |
@@ -15,6 +17,12 @@ Pick a city and control its traffic lights on the JC4827W543C. Give drivers a cl
 Each city has its own best score. Completed rounds below silver earn bronze. The first tap on a city opens its map. Tap a junction to start the clock.
 
 ![Montréal with one open crossing, two work sites, and approaching traffic](docs/montreal.png)
+
+### About the workshop
+
+Tap **About** on the city screen to see the creator of [The Last Outpost Workshop](https://thelastoutpostworkshop.github.io/about/). Scan the code with your phone to open [Maker Tools](https://thelastoutpostworkshop.github.io/makertools/). Tap **Back** to return to the cards.
+
+![Workshop portrait and a scannable QR code for Maker Tools](docs/about.png)
 
 ## Play
 
@@ -109,8 +117,18 @@ The profiles pin Arduino ESP32 3.3.12, GFX Library for Arduino 1.7.0, and TAMC_G
 
 ## Inside the game
 
-Core 0 runs the traffic simulation at 20 Hz. Core 1 collects input, renders the latest traffic snapshots and [packs changed regions](src/graphics/Transfer.h). A lower-priority task on core 0 sends those regions to the display while core 1 draws the next frame. The [assembly routines](src/asm/TrafficKernels.S) advance vehicles, reserve intersection paths, restore RGB565 spans, draw masked sprites and mix the siren into the stereo output. The [assembly turn routine](src/asm/Turn.S) interpolates a quarter-circle lookup table for each turning car. The [orbit routine](src/asm/Orbit.S) calculates a position anywhere around the Paris roundabout using a fixed-point angle. The [RGB565 blend routine](src/asm/Blend.S) fades the city between daylight, sunset, illuminated night and wet conditions. The renderer selects one of 32 orientations for each car and draws its active lamps. C++ manages game rules, timing, devices, and the [on-board tests](docs/testing.md).
+Core 0 runs the traffic simulation at 20 Hz. Core 1 collects input, renders the latest traffic snapshots and [packs changed regions](src/graphics/Transfer.h). A lower-priority task on core 0 sends those regions to the display while core 1 draws the next frame. The [assembly routines](src/asm/TrafficKernels.S) advance vehicles, reserve intersection paths, restore RGB565 spans, draw masked sprites and mix the siren into the stereo output. The [assembly turn routine](src/asm/Turn.S) interpolates a quarter-circle lookup table for each turning car. The [orbit routine](src/asm/Orbit.S) calculates a position anywhere around the Paris roundabout using a fixed-point angle. The [RGB565 blend routine](src/asm/Blend.S) fades the city between daylight, sunset, illuminated night and wet conditions. The [street audio routine](src/asm/Street.S) expands and interpolates the intro to 48 kHz for the speaker. The renderer selects one of 32 orientations for each car and draws its active lamps. C++ manages game rules, timing, devices, and the [on-board tests](docs/testing.md).
 
 The [artwork generator](tools/paint.js) draws scenery, vehicles, signals, and menus at four times the display resolution and exports RGB565 artwork to `src/graphics/Art.h`. The [menu illustrations](tools/menus.js), [Montréal scenery](tools/montreal.js), [Paris landmarks](tools/paris.js), [diagonal signals](tools/paris-signals.js) and [emergency vehicles and crash sites](tools/response.js) are drawn by the same generator. The header is checked in. Regeneration requires Node.js, the `sharp` package, and Segoe UI or a compatible font. After changing the artwork, run `node tools/paint.js` followed by `node tools/night.js` from the repository root. The [night generator](tools/night.js) uses the daytime maps to build three indexed images in `src/graphics/Night.h`.
+
+To regenerate the menu assets, run these commands from the sketch root. The image scripts use the same font and Sharp library as the main artwork. The About script also needs the Node.js `qrcode` package. The portrait and soundtrack are included locally.
+
+```sh
+node tools/intro-cars.js
+node tools/about.js
+node tools/street.js
+```
+
+The [street recording](tools/street.wav) was generated with Sound for this game, filtered and leveled for the board, then stored as 16 kHz mono audio. The [encoder](tools/street.js) compresses it to one byte per sample. The [About page generator](tools/about.js) uses the same [portrait](tools/portrait.webp) as the workshop website.
 
 [View the original design illustration](docs/midtown-detail.png)

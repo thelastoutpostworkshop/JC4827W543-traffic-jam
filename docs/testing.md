@@ -4,10 +4,13 @@ The `midtown-test` profile runs the production traffic engine and renderer. It i
 
 ## Current replay
 
-Each cycle contains 72 checks. It runs fast-forward simulations first, then about 35 seconds of timed input, peak traffic, city selection, dispatch and weather. The setup steps also advance the simulation to specific weather conditions. A run is complete when `BEGIN` and `END` share the same run ID and all 72 named results are present. A case counts as passed only if it reports `PASS`.
+Each cycle contains 80 checks. It runs fast-forward simulations first, then about 37 seconds of timed input, peak traffic, city selection, dispatch and weather. The setup steps also advance the simulation to specific weather conditions. A run is complete when `BEGIN` and `END` share the same run ID and all 80 named results are present. A case counts as passed only if it reports `PASS`.
 
 | Checks | Coverage |
 | --- | --- |
+| `street-kernel`, `intro-audio` | Compare the Xtensa decoder with the portable calculation at five gains. Verify both channels, guard regions, the full eight seconds, mute, peak and fade on interruption. |
+| `intro-clock`, `intro-replay`, `intro-stop`, `intro-skip` | Check timer wraparound, replay and stop controls, and entering a city during the intro without starting the traffic clock. |
+| `about`, `about-back` | Open About during the intro, drag across Back without lifting, tap the QR area and then press Back separately. Verify a quiet return to city selection. |
 | `blend`, `weather` | Compare RGB565 blends against independent channel arithmetic at 33 levels, including alignment, short tails, buffer guards and in-place writes. Check the full 2,400-tick cycle and the speed limits. |
 | `rain-audio` | Mix rain, siren and a cue in RAM. Check intensity, ducking, stereo agreement, mute and release to silence. |
 | `twilight`, `night-rain`, `day-rain` | Drive to dusk in Midtown, steady night rain in Montréal and a daylight shower in Paris. Exercise normal presentation and log the conditions and timing on each map. |
@@ -39,11 +42,11 @@ Each cycle contains 72 checks. It runs fast-forward simulations first, then abou
 | `audio-range` | Synthesize all six notes from the three cues at levels 0–10. Verify silent mute, rising peaks, matching channels and a zero-valued start and end. This uses the playback sample generator without sending sound to the speaker. |
 | `paused`, `sound-level`, `resume`, `invariants`, `restart` | Check clock suspension, volume selection, resumed motion, spacing, path ownership and reset. |
 
-The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 72 checks.
+The automated run bypasses physical I²C reads. It exercises the press filter and game handler directly. Physical calibration, display appearance, and speaker output need separate checks. The sections below also describe planned coverage beyond the current 80 checks.
 
 ### Verify a saved capture
 
-Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete `weather-4` run from suite 11 with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects watchdog errors or duplicate cases. It does not open a port or send anything to the device.
+Save the Arduino Maker Workshop transcript as plain UTF-8 text and run `node tools/check-replay.js serial.txt` from the repository root. The [checker](../tools/check-replay.js) requires a complete `intro-2` run from suite 12 with the expected seed and every named check. It ignores incomplete runs at capture boundaries, reports failures and rejects watchdog errors or duplicate cases. It does not open a port or send anything to the device.
 
 ## Reproduce a desktop sweep
 
@@ -53,13 +56,13 @@ Use a C++17 compiler. These commands run from the repository root. On Windows us
 c++ -std=c++17 -O2 -DTJ_TEST=1 tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp src/engine/Paris.cpp src/asm/Orbit.cpp src/asm/Blend.cpp -o simulate
 ./simulate 512 > sweep.csv
 
-c++ -std=c++17 -O2 -DTJ_TEST=1 -DTJ_RENDER=1 -Itools/desktop tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp src/engine/Paris.cpp src/asm/Orbit.cpp src/asm/Blend.cpp src/graphics/Renderer.cpp src/graphics/Atmosphere.cpp -o display-test
+c++ -std=c++17 -O2 -DTJ_TEST=1 -DTJ_RENDER=1 -Itools/desktop tools/simulate.cpp src/engine/Game.cpp src/engine/Routes.cpp src/asm/Turn.cpp src/engine/Paris.cpp src/asm/Orbit.cpp src/asm/Blend.cpp src/graphics/Renderer.cpp src/graphics/Atmosphere.cpp src/graphics/CityIntro.cpp src/asm/Street.cpp -o display-test
 ./display-test
 ```
 
 The first command uses the production simulation with portable stand-ins for the Xtensa kernels. A seed starts at 4827543 and increments for each pattern. Each policy gets the same arrivals and may press at most one light per second. Policy 0 touches once and waits. Policy 1 gives the main avenues or Paris boulevards a permanent green. Policy 2 rotates through every junction in order. Policy 3 gives priority to the marked responder route. In Paris it changes the next light within 132 pixels of the responder to avoid holding an exit green throughout the drive. It uses car positions, brake lights and queue badges to choose among the other lights. Each round ends naturally or stops at six minutes. The engine checks lane gaps, route legality and intersection ownership every tick.
 
-For the display check, the desktop adapter replaces the memory allocator and draws the real RGB565 artwork. It reconstructs a separate LCD from the same packed windows sent to the hardware, then compares every pixel against the composed frame. It also checks empty updates, 255 disjoint windows and a full set of rows merged into one window. Run with `--export` in an empty working directory to write raw 480 × 272 RGB565 frames as `.bin` files. The repository previews come from this renderer. The display test renders every tick of the first weather cycle in all cities. At settled lighting levels it reopens the map and compares against the same scene to detect leftover rain, beams or other overlays.
+For the display check, the desktop adapter replaces the memory allocator and draws the real RGB565 artwork. It reconstructs a separate LCD from the same packed windows sent to the hardware, then compares every pixel against the composed frame. It also checks empty updates, 255 disjoint windows and a full set of rows merged into one window. Run with `--export` in an empty working directory to write raw 480 × 272 RGB565 frames as `.bin` files. The test compares all 240 intro frames with the reconstructed LCD, checks motion on each card and verifies an exact return to the idle image. With `--export` it also writes the intro to `intro.rgb565` at 30 FPS and `intro.pcm` as signed 16-bit stereo at 48 kHz. The repository previews come from this renderer. The display test renders every tick of the first weather cycle in all cities. At settled lighting levels it reopens the map and compares against the same scene to detect leftover rain, beams or other overlays.
 
 ### Strategy comparison with weather and incidents
 
@@ -81,6 +84,18 @@ The 512 arrival patterns per city produced 6,144 rounds and 18,572,609 ticks. Ev
 | Paris | Adaptive | 260 | 296 | 2.72 | 4.39 | 23,891 |
 
 The adaptive driver outscored rotation in 457 of 512 Midtown patterns, 476 of 512 Montréal patterns and 291 of 512 Paris patterns. The number of calls varies with the length of the round and the availability of a clear crash site.
+
+## Intro 2 on the JC4827W543C
+
+The 60-second Arduino Maker Workshop capture on COM8 included all 80 named checks in suite 12. The scripted contacts started and stopped the intro, opened About, tested a held finger on Back, returned to the title and entered Midtown during playback. The About screen appeared in the log at tick zero. The audio test decoded all 384,000 stereo frames in memory with the speaker muted.
+
+The first build lost 264 bytes of free heap across the measured interval. The final build formats frame rate in integer tenths and starts the test animation after accelerated traffic. The original memory check passed with 214,112 bytes free both before and after the 15 accelerated rounds. All 15 traffic reports matched Weather 4 for duration, trips, score, taps, peak car count, calls, rescues and detours.
+
+The desktop comparison passed 8,792 frames. The About decoder produced exactly the same pixels as [the checked-in preview](about.png). OpenCV decoded the [Maker Tools URL](https://thelastoutpostworkshop.github.io/makertools/) from the native image, reduced and lightly blurred copies, and the encoded preview video. Scanning the physical LCD with a phone remains a separate check.
+
+The play build used 2,984,120 of 3,145,728 application bytes and 42,472 of 327,680 bytes of static RAM. The linker map included all nine assembly kernels, including `tj_street`, and excluded the test driver and scalar benchmark. The verified upload booted with `Intro 2`, `test=0`, GT911 at `0x5D`, I²S at 48 kHz and the saved volume at 9/10.
+
+A capture from reset reported `[intro] played 384000 frames`. The eight one-second title reports during playback measured 29.6 FPS followed by seven reports at 30.0 FPS. Free heap stayed at 264,884 bytes. After the animation ended, display transfers settled to zero. The I²S writes succeeded. Judging the sound at the physical speaker still requires listening on the device.
 
 ## Weather 4 on the JC4827W543C
 
@@ -185,3 +200,5 @@ These checks require the actual display and speaker. They remain open after the 
 6. Finish one response in time and let another expire. Verify the 500-point bonus, the different outcome sounds and the delayed reopening after a missed deadline. Check the call totals on the results screen.
 7. In Paris, try all six lights, then tap the island. Check that the diagonal chevrons match each road and the central monument stays clear. Watch approaching cars yield and circle counterclockwise. Hold one exit red, release the queue and check that entrants start moving again. Follow the two cyan guides during an ambulance call.
 8. During the first two minutes, check sunset, rain at night, sunrise and the daylight shower. The lamps and windows should brighten gradually. Look for stray light trails or stuck drops. Check that rain fades down during alerts, stops on pause and follows the saved volume. Verify that the timer and clouds stay still during a pause.
+9. On startup, check the passing cars and honks. Tap Intro during a horn and listen for a clean stop. Replay it and select a card before it finishes. Check that returning to the menu leaves the intro off and that mute survives a restart.
+10. Open About and scan the QR code on the display with a phone. Expect [Maker Tools](https://thelastoutpostworkshop.github.io/makertools/). Tap Back to return to the city cards.

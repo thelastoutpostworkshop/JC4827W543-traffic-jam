@@ -55,6 +55,14 @@ The [night generator](tools/night.js) lights landmarks, windows and bridge decks
 
 Rain lowers cruise speeds by up to one eighth in both traffic engines. The same reduction applies to every occupied slot on the Paris roundabout. Arrival schedules and deadlines stay fixed. Generate the sound of rain in the audio task and reduce it during dispatch cues and sirens.
 
+### Opening sequence and About
+
+The cards respond to taps from the first frame. An eight-second [menu clock](src/engine/Intro.h) drives the city illustrations while the simulation is idle. The [animation](src/graphics/CityIntro.cpp) restores small bands of the original title art, moves vehicles across the roads, adds horn marks and light effects and nudges each card arrow in turn. On completion or manual stop the cards return to the original art. The Intro button lets the player replay it. Choosing a city or opening About ends playback.
+
+The speaker task expands 80 mono samples into 240 stereo frames at a time. A 256-entry table preserves quiet engine sounds between loud horns. The assembly kernel interpolates three output frames per sample, applies the saved volume and writes both channels. When interrupted, the voice fades out in one five-millisecond block before the next cue.
+
+The About screen stores [the workshop portrait](tools/portrait.webp), a short introduction and the [Maker Tools](https://thelastoutpostworkshop.github.io/makertools/) QR code in a single compressed image. Decode it directly into the display buffer once on entry. The QR modules are four pixels wide, with at least four white modules on every side. The board can display the page offline.
+
 ### Speaker feedback
 
 Play a short, soft click when a tap is accepted, an alert when gridlock threatens, and a brief cue at the end of a round. Rate-limit warnings so persistent queues stay quiet. Let players mute the game or adjust volume in the pause menu. Retain the setting across restarts. Pair every cue with visible feedback.
@@ -85,6 +93,7 @@ Start with the [Guition specification](https://www.guition.com/icms/upload/fb081
 | --- | --- |
 | `JC4827W543-traffic-jam.ino`, `sketch.yaml` | Start the Arduino application and define the play and automated-test profiles. |
 | [TrafficKernels.S](src/asm/TrafficKernels.S) | Step batches of vehicles, reserve paths through junctions, draw masked sprites, copy RGB565 spans and mix a wavetable siren with a gain ramp and saturation. |
+| [Street.S](src/asm/Street.S) | Decode the intro through a lookup table, interpolate from 16 to 48 kHz and apply the requested volume to both channels. |
 | [Blend.S](src/asm/Blend.S) | Blend RGB565 pixels between lighting states in 32 steps, using paired loads and stores when aligned. |
 | [Orbit.S](src/asm/Orbit.S) | Convert a 16-bit angle to screen offsets by interpolating adjacent samples of a full circle. |
 | [Turn.S](src/asm/Turn.S) | Interpolate fixed-point positions on a quarter-circle for turning vehicles. |
@@ -122,7 +131,7 @@ Keep assembly independent of Arduino classes. Verify field offsets, sizes, and a
 | Core 0, simulation | Consume queued input at the next tick, update signals and routes, compute movement limits, reserve paths, step vehicles, score the result, and publish a complete snapshot. |
 | Core 1, presentation | Poll touch, acknowledge taps immediately, queue commands, interpolate snapshots, draw the frame and pack changed tiles for the display. |
 | Core 0, LCD | Transfer the packed windows over QSPI at a lower priority than traffic and audio. |
-| Core 0, audio | Generate stereo rain, sirens and cues in 48 kHz blocks and feed the I²S driver. |
+| Core 0, audio | Generate stereo street audio, rain, sirens and cues in 48 kHz blocks and feed the I²S driver. |
 
 Core 0 is the sole writer of traffic state. Record the tick when each input takes effect. Publish immutable, tick-numbered snapshots through a synchronized handoff. Never overwrite a snapshot still in use. If rendering falls behind, skip a presentation update and keep the simulation on its fixed clock.
 
@@ -156,7 +165,7 @@ The title screen offers all three districts. The [session](src/engine/Session.h)
 
 An automated player compares four strategies on each city with a one-tap-per-second limit. The [desktop tests](docs/testing.md) reuse the traffic engine and renderer. The board runs real Xtensa kernels, compares them with reference results and measures cycle counts. Timing a kernel in isolation does not establish the fraction of the total frame spent in assembly.
 
-The [hardware test suite](docs/testing.md) covers routing, spacing, signal changes, seeded retries, emergency dispatch, detours, the countdown across pause and resume, terminal scoring, eight assembly kernels, changing weather, synthesized effects and a short 102-car queue test. Physical touch calibration and audio quality still need a hands-on check.
+The [hardware test suite](docs/testing.md) covers routing, spacing, signal changes, seeded retries, emergency dispatch, detours, the countdown across pause and resume, terminal scoring, nine assembly kernels, changing weather, synthesized effects and a short 102-car queue test. Physical touch calibration and audio quality still need a hands-on check.
 
 ## Milestones
 
@@ -170,6 +179,7 @@ The [hardware test suite](docs/testing.md) covers routing, spacing, signal chang
 - [x] **8. Manage incidents.** Dispatch three types of emergency vehicle, mark a path to the crash, route traffic around closures, score rescues and add distinct sirens and event sounds. Verify both cities through scripted touches and serial capture.
 - [x] **9. Add Paris.** Implement six signalized approaches, diagonal boulevards, a counterclockwise roundabout, responder routes, the Xtensa orbit routine and a third city record. Verify every origin and destination pair.
 - [x] **10. Change light and weather in all three cities.** Add dusk and dawn, lit landmarks, vehicle lamps, day and night showers, road reflections, changing speeds and rain audio. Verify the transitions, pause and retry.
+- [x] **11. Animate the city menu.** Play street sounds with synchronized traffic, support immediate selection, stop and replay, and offer a workshop About page with a portrait and QR code.
 
 ## Later cities and modes
 

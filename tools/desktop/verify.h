@@ -3,6 +3,7 @@
 // after menu switches, badge changes, removed cars and a paused clock.
 #include "../../src/graphics/Renderer.h"
 #include <string.h>
+#include "../../src/engine/Weather.h"
 
 extern "C" void tj_copy(uint16_t* dst, const uint16_t* src, uint32_t n) {
     memcpy(dst,src,n*2);
@@ -63,7 +64,7 @@ int main(int argc,char** argv) {
             g.step();
             g.snapshot(s.frame);
             s.stamp+=50000;
-            if (i<240 || i%10==0 || s.frame.over) {
+            if (i<int(Weather::Period) || i%10==0 || s.frame.over) {
                 const char* image=nullptr;
                 if (i==800) image=paris?"paris-mid.bin":city?"mtl-mid.bin":"mid.bin";
                 if (i==3050) image=paris?"paris-rush.bin":city?"mtl-rush.bin":"rush.bin";
@@ -78,8 +79,27 @@ int main(int argc,char** argv) {
                 if (r.result==2 && !expired) { image="expired.bin"; expired=true; }
                 if (i<240) draw(s,nullptr,j,11000);
                 draw(s,image,j);
+                // Export the same phases in each city. Re-enter the map at
+                // settled endpoints to catch any residue from wet overlays.
+                constexpr int times[]={400,560,760,1000,1520,2100,2360};
+                for (const int tick:times) if (s.frame.tick==unsigned(tick)) {
+                    char file[40];
+                    snprintf(file,sizeof(file),"city%d-%ds.bin",city,tick/20);
+                    draw(s,file,-1,50000);
+                    if (tick==400 || tick==560 || tick==1520) continue;
+                    static uint16_t reference[480*272];
+                    memcpy(reference,lcd,sizeof(lcd));
+                    auto title=s;
+                    title.mode=Mode::Title;
+                    draw(title);
+                    draw(s,nullptr,-1,50000);
+                    if (memcmp(reference,lcd,sizeof(lcd))) {
+                        fprintf(stderr,"Overlay residue city=%d tick=%d\n",city,tick);
+                        ++errors;
+                    }
+                }
             }
-            if (i==175) {
+            if (i==175 || i==1024) {
                 s.mode=Mode::Paused;
                 draw(s,"pause.bin");
                 const uint8_t levels[]={10,9,0};

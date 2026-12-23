@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "Atmosphere.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 
@@ -127,10 +128,84 @@ void water(uint32_t tick, bool full, City districtId) {
     image[(108+p[1])*Width+286+p[0]]=0xffff;
 }
 
-void restore(int x, int y) {
-    const int left = x<10 ? 0 : x-10, top = y<10 ? 0 : y-10;
-    if (left<Width && top<Height)
-        blit(left,top,20,20,map+top*Width+left,Width,false);
+// Streak positions are a function of the round clock. Reconstructing the
+// old footprints makes clearing a shower independent of frame rate.
+void rain(uint32_t tick,int strength,bool erase,bool dirty) {
+    const int count=(strength*52+31)/32;
+    for (int i=0;i<count;++i) {
+        const uint32_t seed=uint32_t(i+1)*0x9e3779b9u;
+        const int speed=6+int(seed>>30);
+        const int distance=((seed>>12)+tick*speed)%258;
+        const int x=int(((seed>>5)+480-distance/3)%480);
+        const int y=distance+27;
+        if (y<38 || y>=Height) continue;
+        const int len=speed;
+        if (dirty) mark(x,y,4,len);
+        if (erase) {
+            blit(x,y,4,len,map+y*Width+x,Width,false);
+            continue;
+        }
+        const int peak=(13+(seed&7))*min(8,strength)/8;
+        for (int k=0;k<len && y+k<Height;++k) {
+            const int col=x+(len-1-k)/3;
+            if (col>=Width) continue;
+            auto& pixel=image[(y+k)*Width+col];
+            pixel=Atmosphere::mix(pixel,0xc75f,(peak*(k+2))/(len+1));
+        }
+    }
+    // Broken rings of scattered drops on the pavement and river.
+    for (int i=0;i<strength/3;++i) {
+        const uint32_t t=tick+7*i;
+        const int phase=t%12;
+        if (phase>=5) continue;
+        const uint32_t key=(t/12+91*i)*0x87d2385du;
+        const int x=5+(key>>16)%470,y=41+(key&65535)%228;
+        if (dirty) mark(x-4,y-1,9,3);
+        if (erase) {
+            blit(x-4,y-1,9,3,map+(y-1)*Width+x-4,Width,false);
+            continue;
+        }
+        auto glint=[=](int dx,int dy) {
+            auto& p=image[(y+dy)*Width+x+dx];
+            p=Atmosphere::mix(p,0x977f,14-2*phase);
+        };
+        glint(-phase,0);
+        glint(phase,0);
+        if (phase>=2) { glint(-1,-1); glint(1,1); glint(0,1); }
+    }
+}
+
+void wetLight(int cx,int cy,int phase,int slant,int rain) {
+    // A short reflection of each signal on the street, brightest at the
+    // stop line. Keep these inside the footprint restored on the next frame.
+    for (int axis=0;axis<2;++axis) for (int dir=-1;dir<=1;dir+=2) {
+        const int dx=axis ? 0 : slant ? 27 : 32;
+        const int dy=axis ? 32 : slant*17;
+        const uint16_t color=phase==axis ? 0x07f5 : phase==axis+2 ? 0xfd41 : 0xf903;
+        for (int u=15;u<23;++u) for (int v=-5;v<=5;++v) {
+            const int x=cx+((dir*dx*u-dy*v+16)>>5);
+            const int y=cy+((dir*dy*u+dx*v+16)>>5);
+            const int ripple=((x+3*y)&3)==0 ? 5 : 2;
+            const int power=(23-u)*ripple*rain/80;
+            auto& pixel=image[y*Width+x];
+            pixel=Atmosphere::mix(pixel,color,power);
+        }
+    }
+}
+
+Atmosphere::Bounds bounds(const Marker& car,bool lit) {
+    return lit ? Atmosphere::footprint(car.heading) : Atmosphere::Bounds{-10,-10,20,20};
+}
+void markCar(const Marker& car,bool lit) {
+    const auto b=bounds(car,lit);
+    mark(car.x+b.x,car.y+b.y,b.w,b.h);
+}
+void restore(const Marker& car,bool lit) {
+    const auto b=bounds(car,lit);
+    const int x=car.x+b.x,y=car.y+b.y;
+    const int left=max(0,x),top=max(0,y);
+    if (left<Width && top<Height && x+b.w>0 && y+b.h>0)
+        blit(left,top,x+b.w-left,y+b.h-top,map+top*Width+left,Width,false);
 }
 } // namespace
 
@@ -145,8 +220,8 @@ bool begin() {
     static_assert(sizeof(brakes)==20*640*sizeof(uint16_t));
     image = static_cast<uint16_t*>(heap_caps_malloc(sizeof(city),MALLOC_CAP_SPIRAM));
     map = static_cast<uint16_t*>(heap_caps_malloc(sizeof(city),MALLOC_CAP_SPIRAM));
-    if (!map || !image) return false;
-    tj_copy(map,city,Width*Height);
+    if (!map || !image || !Atmosphere::begin()) return false;
+    Atmosphere::load(City::Midtown,city,map);
     return true;
 }
 
@@ -154,6 +229,11 @@ const DirtyMap& damage() { return changed; }
 
 const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     const Frame &f = s.frame;
+    const auto sky=Weather::at(f.tick);
+    static Weather prevSky{};
+    static uint32_t prevTick=0;
+    const bool lit=sky.headlights()!=0,wasLit=prevSky.headlights()!=0;
+    const bool lightingChanged=sky.headlights()!=prevSky.headlights() || sky.rain!=prevSky.rain;
     static int lastMode=-1, lastHighlight=-1, lastLevel=-1, lastCountdown=0;
     static uint8_t lamps[9]{}, oldQueues[12]{}, guides[9]{};
     static int oldBlock=-1, oldStatus=-1;
@@ -176,7 +256,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     static City loaded=City::Midtown;
     if (s.city!=loaded) {
         loaded=s.city;
-        tj_copy(map,radial ? paris : loaded==City::Montreal ? montreal : city,Width*Height);
+        Atmosphere::load(loaded,radial ? paris : loaded==City::Montreal ? montreal : city,map);
         oldBlock=lastHighlight=-1;
         memset(guides,0,sizeof(guides));
         memset(oldQueues,0,sizeof(oldQueues));
@@ -186,7 +266,14 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     }
     if (!changed.full && s.mode!=Mode::Running && lastLevel==s.volume &&
         lastHighlight==highlight && f.tick==last.tick) return image;
-    if (status!=oldStatus) mark(0,0,145,38);
+    const uint32_t strips=Atmosphere::update(sky.lightKey(),changed.full,map);
+    if (strips==0x1ffff) restoreAll=changed.full=true;
+    else for (unsigned y=0;y<17;++y) if (strips&(1u<<y)) {
+        const int start=Width*16*y;
+        if (!restoreAll) tj_copy(image+start,map+start,Width*16);
+        changed.rows[y]=(1u<<30)-1;
+    }
+    if (status!=oldStatus || sky.lightKey()!=prevSky.lightKey()) mark(0,0,145,38);
     oldStatus=status;
     if (lastLevel!=s.volume && s.mode==Mode::Paused) mark(VolumeBar::Left-5,107,157,24);
     if (lastCountdown!=f.countdown || (f.countdown && f.overloaded!=oldOverload))
@@ -203,7 +290,8 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     lastLevel=s.volume;
     if (restoreAll) tj_copy(image,map,Width*Height);
     else {
-        for (int i=0; i<oldCount; ++i) restore(previous[i].x,previous[i].y);
+        if (prevSky.rain) rain(prevTick,prevSky.rain,true,prevTick!=f.tick);
+        for (int i=0; i<oldCount; ++i) restore(previous[i],wasLit);
         tj_copy(image,map,38*Width);
         // Avoid a full PSRAM restore on every tap and every warning frame.
         if (eraseWarning) blit(140,170,200,32,map+170*Width+140,Width,false);
@@ -232,7 +320,8 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         const auto p=junctionCenter(j,s.city);
         const int x=p.x-24,y=p.y-24;
         if (guides[j]!=nextGuide[j]) mark(x,y,48,48);
-        if (guides[j]) blit(x,y,48,48,map+y*Width+x,Width,false);
+        if (guides[j] || sky.rain || prevSky.rain)
+            blit(x,y,48,48,map+y*Width+x,Width,false);
         guides[j]=nextGuide[j];
     }
     // Badges sit beside entrances, off the roadway. Clear their previous
@@ -251,33 +340,12 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     }
     // Restore water after removing old badges so a draining queue cannot erase the wake.
     if (!radial) water(f.tick,changed.full,s.city);
-    restoreAll = s.mode!=Mode::Running;
-    for (int j=0; j<lightCount(s.city); ++j) {
-        const auto p=junctionCenter(j,s.city);
-        const int cx=p.x,cy=p.y;
-        const bool diagonal=radial && j%3!=1;
-        const int slope=j==2 || j==3;
-        const auto* sheet=diagonal ? parisSignals+slope*150*30 : signals;
-        if(lamps[j]!=f.signals[j] || j==highlight || j==lastHighlight)
-            mark(cx-16,cy-16,32,33);
-        lamps[j]=f.signals[j];
-        blit(cx-15,cy-15,30,30,map+(cy-15)*Width+cx-15,Width,false);
-        blit(cx-15,cy-15,30,30,sheet+30*f.signals[j],150);
-        if (guides[j]) {
-            const int tile=guides[j]-1+(diagonal ? slope : 0);
-            blit(cx-24,cy-24,48,48,(diagonal ? parisGuides : guideMarks)+48*(tile%4)+192*48*(tile/4),192);
-        }
-        if (j==highlight) {
-            for (int x=-9;x<=9;++x)
-                for (int side=-1;side<=1;side+=2) image[(cy+side*16)*Width+cx+x]=0xffff;
-        }
-    }
-    lastHighlight=highlight;
+    if (sky.rain) rain(f.tick,sky.rain,false,prevTick!=f.tick);
     for (int i=f.count; i<oldCount; ++i)
-        mark(previous[i].x-10,previous[i].y-10,20,20);
+        markCar(previous[i],wasLit);
     interpolate(f,s.stamp);
     const uint32_t age = now-s.stamp;
-    const int t = age<50000 ? int(age) : 50000;
+    const int t = s.mode==Mode::Running && age<50000 ? int(age) : 50000;
     for (int i=0; i<f.count; ++i) {
         const auto &car=f.cars[i];
         int x = (from[i].x*(50000-t) + car.x*t + 25000) / 50000;
@@ -291,16 +359,53 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
                               (blink && car.indicator ? (car.indicator<0 ? 1 : 2) : 0);
         Marker &old=previous[i];
         if (i>=oldCount || x!=old.x || y!=old.y || car.id!=old.id ||
-            heading!=old.heading || lamps!=old.lamps) {
-            if (i<oldCount) mark(old.x-10,old.y-10,20,20);
-            mark(x-10,y-10,20,20);
+            heading!=old.heading || lamps!=old.lamps || lightingChanged) {
+            if (i<oldCount) markCar(old,wasLit);
+            markCar({int16_t(x),int16_t(y),car.id,heading,lamps},lit);
         }
         old = {int16_t(x),int16_t(y),car.id,heading,lamps};
+        if (lit) Atmosphere::beams(image,x,y,heading,car.braking,sky);
+    }
+    restoreAll = s.mode!=Mode::Running;
+    for (int j=0; j<lightCount(s.city); ++j) {
+        const auto p=junctionCenter(j,s.city);
+        const int cx=p.x,cy=p.y;
+        const bool diagonal=radial && j%3!=1;
+        const int slope=j==2 || j==3;
+        const auto* sheet=diagonal ? parisSignals+slope*150*30 : signals;
+        if(lamps[j]!=f.signals[j] || j==highlight || j==lastHighlight)
+            mark(cx-16,cy-16,32,33);
+        if ((sky.rain || prevSky.rain) &&
+            (sky.rain!=prevSky.rain || lamps[j]!=f.signals[j]))
+            mark(cx-24,cy-24,48,48);
+        lamps[j]=f.signals[j];
+        if (sky.rain)
+            wetLight(cx,cy,f.signals[j],diagonal ? (slope ? -1 : 1) : 0,sky.rain);
+        blit(cx-15,cy-15,30,30,map+(cy-15)*Width+cx-15,Width,false);
+        blit(cx-15,cy-15,30,30,sheet+30*f.signals[j],150);
+        if (guides[j]) {
+            const int tile=guides[j]-1+(diagonal ? slope : 0);
+            blit(cx-24,cy-24,48,48,(diagonal ? parisGuides : guideMarks)+48*(tile%4)+192*48*(tile/4),192);
+        }
+        if (j==highlight) {
+            for (int x=-9;x<=9;++x)
+                for (int side=-1;side<=1;side+=2) image[(cy+side*16)*Width+cx+x]=0xffff;
+        }
+    }
+    lastHighlight=highlight;
+    // Compose vehicle bodies after the beams so a following car lights the
+    // roadway without painting through the car or the traffic light ahead.
+    for (int i=0; i<f.count; ++i) {
+        const auto& car=f.cars[i];
+        const auto& point=previous[i];
+        const int x=point.x,y=point.y;
+        const uint8_t heading=point.heading, lamps=point.lamps, flash=lamps>>3;
         if (x<=-10 || x>=Width+10 || y<=28 || y>=Height+10) continue;
         if (car.color>=8) {
             blit(x-10,y-10,20,20,responders+heading*60*20+(car.color-8)*20,60,true,38);
             if (flash) blit(x-10,y-10,20,20,beacons+heading*40*20+(flash-1)*20,40,true,38);
         } else blit(x-10,y-10,20,20,cars+heading*160*20+car.color*20,160,true,38);
+        if (lit) Atmosphere::lamps(image,x,y,heading,sky.headlights());
         if (lamps&4) blit(x-10,y-10,20,20,brakes+heading*20*20,20,true,38);
         if (lamps&3) {
             const auto* lights = indicators+heading*40*20+((lamps&2) ? 20 : 0);
@@ -308,6 +413,9 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         }
     }
     oldCount=f.count;
+    prevSky=sky;
+    prevTick=f.tick;
+    if (!status) Atmosphere::badge(image,sky);
     if (status) {
         const int tile=call.kind ? call.kind-1 : call.result+2;
         blit(4,5,132,30,dispatch+tile*30*132,132);

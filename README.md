@@ -20,9 +20,23 @@ Each city has its own best score. Completed rounds below silver earn bronze. The
 - Tap a junction to start the round and switch its lights. Green chevrons show which direction can move. An amber light means the junction is changing. Cars already crossing finish before the next green.
 - Watch the cars before changing a light. Amber indicators flash on the side a driver intends to turn. Red brake lights show a driver slowing or waiting. A left turn needs the entire junction clear. A right turn can share it with compatible traffic.
 - Watch the timer, completed trips, and ten-second flow percentage. Open the downstream light before releasing a long queue. Waiting vehicles outside the map also count toward delays.
-- Earn 100 points per completed trip. Each second of accumulated vehicle waiting time costs one point. The score has a floor of zero.
+- Earn 100 points per completed trip and 500 for each emergency call answered on time. Each second of accumulated vehicle waiting time costs one point. The score has a floor of zero.
 - Amber badges beside entrances count vehicles waiting off-screen or hidden by the top bar. A **Gridlock** warning means traffic has stopped clearing. An **Overload** warning means at least 64 vehicles are waiting. Get cars through the junctions and bring the backlog below 64 before the countdown expires.
 - Tap pause in the upper right to adjust sound, return to Cities, restart, or resume. Returning to Cities discards the current round. A retry starts with the same arrival schedule. The best score from completed rounds is saved on the board and appears on the pause and results screens.
+
+### Emergency calls
+
+![An ambulance responding to a blocked street in Midtown](docs/dispatch.png)
+
+The first call can arrive ten seconds into a round. Look for a striped crash site and a vehicle with flashing lights. The city label becomes a **30-second countdown**. An ambulance, fire truck or police cruiser needs your help to reach the marked street.
+
+- Follow the cyan arrows. The flashing brackets show the next light. An arrow pointing up or down needs a north–south green. A sideways arrow needs an east–west green.
+- Clear the traffic ahead. A responder gets first choice of a free path on green but still waits behind other cars, at red lights and when the receiving lane is full.
+- Get the unit through the third marked junction in time to earn **500 bonus points** and reopen the road. If time runs out, a relief crew reopens the road eight seconds later. The responder continues to its normal exit.
+
+The crash closes both directions of one block. Drivers take a detour to their original destination or wait if no legal path exists. The game waits for an unoccupied block and a safe entry gap before starting the next incident. Calls are at least 48 seconds apart. Pausing stops the countdown.
+
+The impact and radio chirp announce the call. Each vehicle has its own siren, louder near the center of the map. Separate short cues signal success, a missed deadline and road reopening. Every effect follows the pause menu volume, including Off.
 
 ### Speaker volume
 
@@ -32,9 +46,9 @@ In **Pause**, place a finger on the meter and slide right to raise the volume or
 
 ### Results
 
-The results screen shows your medal, trip count, score, city record, duration, flow across the whole round and the longest continuous wait, rounded up to a second. The flow indicator during play covers only the last ten seconds.
+The results screen shows your medal, trip count, score, city record, duration, flow across the whole round and the longest continuous wait, rounded up to a second. The **On time** row shows how many calls you answered before the deadline and how many bonus points you earned. The flow indicator during play covers only the last ten seconds.
 
-![Results for an automated Montréal round](docs/results.png)
+![Midtown results with three on-time responses and a 1,500-point bonus](docs/results.png)
 
 ## Midtown routes
 
@@ -63,8 +77,8 @@ The profiles pin Arduino ESP32 3.3.12, GFX Library for Arduino 1.7.0, and TAMC_G
 
 ## Inside the game
 
-Core 0 runs the traffic simulation at 20 Hz. Core 1 collects input, renders the latest traffic snapshots, and transfers the result to the display. The [assembly routines](src/asm/TrafficKernels.S) advance vehicles, reserve intersection paths, restore RGB565 spans, and draw masked sprites. The [assembly turn routine](src/asm/Turn.S) interpolates a quarter-circle lookup table for each turning car. The renderer selects one of 32 orientations and draws its active lamps. C++ manages game rules, timing, devices, and the [on-board tests](docs/testing.md).
+Core 0 runs the traffic simulation at 20 Hz. Core 1 collects input, renders the latest traffic snapshots, and transfers the result to the display. The [assembly routines](src/asm/TrafficKernels.S) advance vehicles, reserve intersection paths, restore RGB565 spans, draw masked sprites and mix the siren into the stereo output. The [assembly turn routine](src/asm/Turn.S) interpolates a quarter-circle lookup table for each turning car. The renderer selects one of 32 orientations and draws its active lamps. C++ manages game rules, timing, devices, and the [on-board tests](docs/testing.md).
 
-The [artwork generator](tools/paint.js) draws scenery, vehicles, signals, and menus at four times the display resolution and exports RGB565 artwork to `src/graphics/Art.h`. The [menu illustrations](tools/menus.js) and [Montréal scenery](tools/montreal.js) are drawn by the same generator. The header is checked in. Regeneration requires Node.js, the `sharp` package, and Segoe UI or a compatible font. Run `node tools/paint.js` from the repository root after changing the artwork.
+The [artwork generator](tools/paint.js) draws scenery, vehicles, signals, and menus at four times the display resolution and exports RGB565 artwork to `src/graphics/Art.h`. The [menu illustrations](tools/menus.js), [Montréal scenery](tools/montreal.js) and [emergency vehicles and crash sites](tools/response.js) are drawn by the same generator. The header is checked in. Regeneration requires Node.js, the `sharp` package, and Segoe UI or a compatible font. Run `node tools/paint.js` from the repository root after changing the artwork.
 
 [View the original design illustration](docs/midtown-detail.png)

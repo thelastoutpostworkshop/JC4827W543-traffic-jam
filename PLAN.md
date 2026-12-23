@@ -26,12 +26,22 @@ For example, two full blocks separate an avenue from the river. Opening the upst
 - **Vehicles.** Allow straight movements, right turns, and protected left turns. Maintain lane order and a minimum gap. A car can enter an intersection only if its path is free and it can reserve room in the receiving lane.
 - **Demand.** Increase arrivals in waves. Retain arrivals queued outside the map. Use a fixed seed for retries so players can compare strategies under the same conditions.
 - **Flow.** Over a rolling ten-second window, divide total time spent moving by total vehicle time, including time waiting to enter. Show a dash if the window contains no traffic.
-- **Score.** Reward trips completed and deduct points for cumulative waiting time, including unfinished trips. Show the worst wait on the results screen. Tune the weights so a balanced rotation beats a permanently green avenue under balanced demand.
+- **Score.** Award 100 points per trip and 500 per on-time response. Deduct one point per second of cumulative waiting time, including unfinished trips. Show the worst wait on the results screen. Tune the weights so a balanced rotation beats a permanently green avenue under balanced demand.
 - **Gridlock.** Warn after five seconds with at least ten waiting vehicles and no new crossings or exits, or when at least 64 vehicles have been waiting for five seconds. Label the latter case Overload. Cancel the warning when the backlog falls below 64 and traffic clears again. Allow enough time for a complete signal change. If the countdown expires, show results and offer a one-tap retry.
+
+### Emergency response
+
+A crash can close one of six interior blocks in either city. The first call becomes eligible at ten seconds. Choose a clear block and a safe entry for the responder, checking again a second later if needed. Allow at least 48 seconds between dispatches. Alternate among ambulances, fire trucks and police cruisers.
+
+Mark the three required approaches with cyan arrows and highlight the next junction. Give the responder priority when reserving a free path on green. Keep normal queue spacing and respect the red signal and receiving lane capacity. Reopen the street as soon as the responder clears the third junction within 30 seconds. On a missed deadline, keep the closure for eight more seconds. Count responses and show the earned bonus on the results screen.
+
+Divert affected drivers to the same exit without U-turns. A replacement route can have up to seven legs. If a car cannot detour legally, it waits for the street to reopen.
 
 ### Speaker feedback
 
 Play a short, soft click when a tap is accepted, an alert when gridlock threatens, and a brief cue at the end of a round. Rate-limit warnings so persistent queues stay quiet. Let players mute the game or adjust volume in the pause menu. Retain the setting across restarts. Pair every cue with visible feedback.
+
+Pair the crash with an impact and radio chirp. Use alternating notes for the ambulance, a long sweep for the fire truck and a quick yelp for the cruiser. Raise the siren volume near the map center and lower it during foreground cues. Play separate sounds for success, timeout and road reopening. Silence the siren during pause.
 
 Queue sound events for nonblocking I²S playback. Test at low volume first. Check that bursts of taps produce one cue per accepted switch and that audio never delays simulation ticks or frame transfers.
 
@@ -49,20 +59,18 @@ Start with the [Guition specification](https://www.guition.com/icms/upload/fb081
 
 ## Architecture
 
-**Hand-written Xtensa LX7 assembly runs the critical simulation and rendering loops.** Arduino C++ owns game policy, scheduling, and devices. The aim is to spend the majority of computation in the assembly routines. Measure that share on the board with the C++ reference code disabled.
+**Hand-written Xtensa LX7 assembly runs the critical simulation, rendering and siren mixing loops.** Arduino C++ owns game policy, scheduling, and devices. The aim is to spend the majority of computation in the assembly routines. Measure that share on the board with the C++ reference code disabled.
 
 ### Responsibilities and source layout
 
-| Planned location | Work |
+| Location | Work |
 | --- | --- |
 | `JC4827W543-traffic-jam.ino`, `sketch.yaml` | Start the Arduino application and define the play and automated-test profiles. |
-| `src/asm/vehicles.S` | Update acceleration, braking, following distances, fixed-point lane positions, and queue spacing in batches. Clamp movement at stop lines to prevent collisions. |
-| `src/asm/junctions.S` | Check lane occupancy, movement conflicts, and exit capacity. Reserve free paths in deterministic order. |
-| `src/asm/sprites.S` | Draw masked vehicle sprites, including clipped edges and odd widths. |
-| `src/asm/pixels.S` | Copy and fill RGB565 spans, restore the background, and handle aligned memory operations and short tails. |
-| `src/engine/` | C++ owns the simulation clock, game state, traffic light timing, route selection, demand, score, and gridlock rules. |
+| [TrafficKernels.S](src/asm/TrafficKernels.S) | Step batches of vehicles, reserve paths through junctions, draw masked sprites, copy RGB565 spans and mix a wavetable siren with a gain ramp and saturation. |
+| [Turn.S](src/asm/Turn.S) | Interpolate fixed-point positions on a quarter-circle for turning vehicles. |
+| `src/engine/` | C++ owns the simulation clock, game state, traffic light timing, route selection, incident scheduling, detours, demand, score and gridlock rules. |
 | `src/graphics/`, `src/cities/` | C++ loads city layouts and assets, prepares draw lists, and runs menus and the renderer. |
-| `src/hardware/` | C++ manages capacitive touch, display transfers, DMA buffer lifetimes, and speaker playback. |
+| `src/hardware/` | C++ manages capacitive touch, display transfers, DMA buffer lifetimes, cue generation, siren pitch and gain, and I²S output. |
 | `src/testing/` | Replay touches, run C++ reference calculations, check results, and emit serial diagnostics. |
 
 ### Calling assembly from C++
@@ -76,6 +84,9 @@ extern "C" {
                         int32_t available, uint32_t green);
     void tj_sprite(uint16_t* dst, const uint16_t* src, uint32_t pixels);
     void tj_copy(uint16_t* dst, const uint16_t* src, uint32_t pixels);
+    void tj_turn(TurnPoint* out, const TurnPoint* samples, uint32_t phase);
+    uint32_t tj_siren(int16_t* stereo, uint32_t frames, const int16_t* table256,
+                      uint32_t phase, uint32_t increment, const int32_t* gain);
 }
 ```
 
@@ -108,7 +119,7 @@ Use [Arduino Maker Workshop MCP serial capture](docs/testing.md) to report case 
 
 ## Implementation
 
-Core 0 publishes traffic snapshots through a one-item queue. Core 1 collects input, interpolates cars, and sends changed 16 × 16 tiles to the display. The audio task runs independently. The [four original assembly routines](src/asm/TrafficKernels.S) now work alongside [quarter-circle interpolation](src/asm/Turn.S).
+Core 0 publishes traffic snapshots through a one-item queue. Core 1 collects input, interpolates cars, and sends changed 16 × 16 tiles to the display. The audio task runs independently. The [assembly kernels](src/asm/TrafficKernels.S) include the 48 kHz siren mixer. It returns the phase for the next block so a pitch change can continue the waveform smoothly.
 
 The [route planner](src/engine/Routes.cpp) chooses one of 12 destination lanes before a vehicle enters. Its route can be straight, cross the grid with one turn, or reach a parallel road with two turns. Each pending car retains its original arrival time so holding a queue cannot change the rush-hour destination mix.
 
@@ -120,7 +131,7 @@ The title screen offers both districts. Compact transit buses, delivery trucks a
 
 An automated player compares four strategies on each city with a one-tap-per-second limit. The [desktop tests](docs/testing.md) reuse the traffic engine and renderer. The board runs real Xtensa kernels, compares them with reference results and measures cycle counts. Timing a kernel in isolation does not establish the fraction of the total frame spent in assembly.
 
-The [hardware test suite](docs/testing.md) covers routing, spacing, signal changes, seeded retries, terminal scoring, the assembly kernels and a short 102-car queue test. Physical touch calibration and audio quality still need a hands-on check.
+The [hardware test suite](docs/testing.md) covers routing, spacing, signal changes, seeded retries, emergency dispatch, detours, the countdown across pause and resume, terminal scoring, six assembly kernels, synthesized effects and a short 102-car queue test. Physical touch calibration and audio quality still need a hands-on check.
 
 ## Milestones
 
@@ -131,9 +142,10 @@ The [hardware test suite](docs/testing.md) covers routing, spacing, signal chang
 - [ ] **5. Test peak traffic.** Run the [on-board test plan](docs/testing.md) via Arduino Maker Workshop MCP. Review timing, memory, sound, and errors. Verify the play build with physical touch.
 - [x] **6. Add another city.** Montréal uses a single bridge, two construction closures and traffic detours.
 - [x] **7. Compare strategies and polish both cities.** Run repeatable desktop and hardware tests, add vehicle varieties, animated scenery, illustrated navigation, medals and detailed results.
+- [x] **8. Manage incidents.** Dispatch three types of emergency vehicle, mark a path to the crash, route traffic around closures, score rescues and add distinct sirens and event sounds. Verify both cities through scripted touches and serial capture.
 
 ## Later cities and modes
 
 Try Paris-inspired roundabouts, left-hand traffic in London, and cycle crossings in Amsterdam. Keep lanes, allowed turns, arrival patterns, and art in each city's data so the engine can support them all.
 
-Progress from manual lights to adjustable timers, synchronized signals, vehicle sensors, and conditional rules. Expand survival play into a career, sandbox, daily challenges, and crisis scenarios with emergency vehicles or closures. Explore a congestion heatmap, day and night lighting, and weather after measuring the available frame budget.
+Progress from manual lights to adjustable timers, synchronized signals, vehicle sensors, and conditional rules. Expand survival play into a career, sandbox and daily challenges. Explore a congestion heatmap, day and night lighting, and weather after measuring the available frame budget.

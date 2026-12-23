@@ -54,6 +54,8 @@ int main(int argc,char** argv) {
         g.snapshot(s.frame);
         draw(s,city?"mtl-ready.bin":"ready.bin");
         s.mode=Mode::Running;
+        unsigned shown=0;
+        bool arrived=false, expired=false;
         for (int i=0;i<7200;++i) {
             const int j=driver.choose(Policy::Adaptive,s.frame);
             if (j>=0) g.tap(j);
@@ -64,6 +66,14 @@ int main(int argc,char** argv) {
                 const char* image=nullptr;
                 if (i==800) image=city?"mtl-mid.bin":"mid.bin";
                 if (i==3050) image=city?"mtl-rush.bin":"rush.bin";
+                const auto& r=s.frame.response;
+                if (r.kind && !(shown&(1u<<r.kind)) && r.seconds<=26) {
+                    image=city ? (r.kind==1?"port1.bin":r.kind==2?"port2.bin":"port3.bin")
+                               : (r.kind==1?"unit1.bin":r.kind==2?"unit2.bin":"unit3.bin");
+                    shown|=1u<<r.kind;
+                }
+                if (r.result==1 && !arrived) { image="arrived.bin"; arrived=true; }
+                if (r.result==2 && !expired) { image="expired.bin"; expired=true; }
                 if (i<240) draw(s,nullptr,j,11000);
                 draw(s,image,j);
             }
@@ -79,7 +89,7 @@ int main(int argc,char** argv) {
             }
             if (s.frame.over) break;
         }
-        if (!s.frame.over) ++errors;
+        if (!s.frame.over || !shown) ++errors;
         s.best=s.frame.score;
         s.mode=Mode::Finished;
         draw(s,city?"mtl-end.bin":"end.bin");

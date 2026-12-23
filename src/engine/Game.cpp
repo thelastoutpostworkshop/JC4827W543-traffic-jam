@@ -78,12 +78,15 @@ void Game::spawn(int lane, int distance, int next, uint32_t scheduled) {
     cars_[count_] = {uint8_t(lane), uint8_t(next), uint8_t(paint<14?id%6:paint-8), cruise, false,
                      uint16_t((serial<<4) | uint32_t(lane)),
                      planRoute(lane,next,id,scheduled,city_), 0, false, tick_-scheduled};
+    reroute(cars_[count_]);
     motion_[count_++] = {distance, cruise, Far, cruise};
 }
 
 void Game::reset(uint32_t seed, City city) {
     memset(this, 0, sizeof(*this));
     city_=city;
+    blocked_=-1;
+    nextCall_=10*Hz;
     const auto& map=district(city_);
     seed_ = rng_ = seed ? seed : 1;
     for (int j = 0; j < 9; ++j) signals_[j].phase = map.signals[j];
@@ -95,6 +98,82 @@ void Game::reset(uint32_t seed, City city) {
         spawn(lane, stop - smaller(offset, stop - 8 * Q), next);
         if (next == 2) spawn(lane, center(lane, 0) - Stop, 0);
         lanes_[lane].due = Hz + randomWord() % (7 * Hz);
+    }
+}
+
+
+// New arrivals and cars already en route keep their assigned exit. A car
+// already crossing must finish its reservation before it can change route.
+void Game::reroute(Car& c) {
+    if (blocked_<0 || c.crossing || c.next==3) return;
+    int road=c.lane, next=c.next;
+    for (int leg=c.leg;leg<c.route.length;++leg) {
+        const int j=junction(road,next);
+        road=c.route.lanes[leg];
+        if (traverses(j,road,blocked_)) {
+            if (divert(c.route,c.lane,c.next,blocked_)) {
+                c.leg=0;
+                ++diversions_;
+            }
+            // An approach trapped at a corner waits behind its stop bar.
+            return;
+        }
+        next=indexAt(road,j)+1;
+    }
+}
+
+void Game::dispatch(const int* tail) {
+    // The third junction is the crash access point. After service the unit
+    // leaves along a legal exit, without disappearing into the intersection.
+    struct Run { uint8_t entry; Route route; };
+    static constexpr Run runs[6]={
+        {1,{10,3,{1,10,10}}}, {11,{11,3,{11,11,11}}},
+        {2,{10,4,{2,10,10,10}}}, {0,{4,4,{0,4,4,4}}},
+        {7,{4,3,{7,4,4}}}, {1,{4,3,{1,4,4}}}
+    };
+    nextCall_=tick_+Hz;
+    if (count_>=128) return;
+    // Never put a crash under an existing car or across a committed path.
+    bool busy[6]={};
+    for (int i=0;i<count_;++i) {
+        const auto& c=cars_[i];
+        if (!(c.lane/3%2) && c.next>=1 && c.next<=2)
+            busy[(c.lane%3)*2 + (c.lane>=6 ? 2-c.next : c.next-1)]=true;
+        if (c.crossing) {
+            const int j=junction(c.lane,c.next);
+            for (int b=0;b<6;++b) if (traverses(j,c.outgoing(),b)) busy[b]=true;
+        }
+    }
+    for (int k=0;k<6;++k) {
+        const int b=(seed_+5*calls_+int(city_)*3+k)%6;
+        const Run& run=runs[b];
+        if (busy[b] || tail[run.entry]<Gap-9*Q) continue;
+        blocked_=b;
+        for (int i=0;i<count_;++i) reroute(cars_[i]);
+        unit_=1+calls_%3;
+        // Low nibble 15 is outside the normal twelve traffic streams.
+        responder_=uint16_t(calls_*16+15);
+        ++calls_;
+        deadline_=tick_+30*Hz;
+        nextCall_=tick_+48*Hz;
+        resultUntil_=0;
+        constexpr int Speed=62;
+        cars_[count_]={run.entry,0,uint8_t(7+unit_),Speed,false,
+                       responder_,run.route,0,false,0};
+        motion_[count_++]={-9*Q,Speed,Far,Speed};
+        return;
+    }
+}
+
+void Game::resolve(bool arrived) {
+    unit_=0;
+    resultUntil_=tick_+3*Hz;
+    if (arrived) {
+        ++rescues_;
+        blocked_=-1;
+    } else {
+        // A relief crew clears the site even if the player misses the call.
+        reopen_=tick_+8*Hz;
     }
 }
 
@@ -123,15 +202,17 @@ void Game::updateSignals() {
 void Game::step() {
     if (over_) return;
     ++tick_;
+    if (!unit_ && blocked_>=0 && tick_>=reopen_) blocked_=-1;
     updateSignals();
     bool progressed = false;
 
     // Merging cars can be older or younger than cars already on that block.
     // Each list runs from the back of one block toward its next stop line.
-    int rear[12][4], leader[128];
+    int rear[12][4], leader[128], priority=-1;
     for (auto& road : rear) for (int& index : road) index = -1;
     for (int i=0; i<count_; ++i) {
         const Car& c = cars_[i];
+        if (unit_ && c.id==responder_) priority=i;
         int* slot = &rear[c.lane][c.next];
         while (*slot >= 0 && motion_[*slot].pos < motion_[i].pos)
             slot = &leader[*slot];
@@ -139,9 +220,10 @@ void Game::step() {
         *slot = i;
     }
 
-    // Competing entries use one snapshot of all lanes. Oldest vehicles get
-    // first refusal. An occupied path stays reserved through amber and all-red.
-    for (int i=0; i<count_; ++i) {
+    // The responder gets first refusal on a free path on green. It cannot
+    // bypass a queue, a red light, another reservation or the exit-space test.
+    for (int rank=0;rank<count_;++rank) {
+        const int i=rank>priority ? rank : rank==0 ? priority : rank-1;
         Car& c = cars_[i];
         Motion& m = motion_[i];
         m.limit = leader[i]<0 ? Far : motion_[leader[i]].pos-Gap;
@@ -159,7 +241,7 @@ void Game::step() {
                 // Leave room for a full car and up to two pixels of tick overshoot.
                 const int space = last - center(out,k) - Clear - Gap - 2*Q;
                 const int dir = c.lane/3;
-                const bool green = s.phase==(dir&1);
+                const bool green = s.phase==(dir&1) && !traverses(j,out,blocked_);
                 const uint32_t mask = pathMask(dir,bend);
                 if (leader[i]<0 && m.pos+c.cruise>=stop) {
                     c.crossing = tj_reserve(&s.used,mask,space,green)!=0;
@@ -201,8 +283,10 @@ void Game::step() {
                 c.lane = out;
                 c.next = k+1;
                 ++c.leg;
+                if (unit_ && c.id==responder_ && c.leg==3) resolve(true);
                 c.crossing = false;
                 m.pos = center(out,k)+away;
+                reroute(c);
             }
         }
         if (m.pos >= (lengthOf(c.lane)+9)*Q && !c.crossing) {
@@ -220,6 +304,11 @@ void Game::step() {
         motion_[kept++] = m;
     }
     count_ = kept;
+    if (unit_ && tick_>=deadline_) resolve(false);
+    if (tick_>=nextCall_) {
+        dispatch(tail);
+        if (unit_) tail[cars_[count_-1].lane]=-9*Q;
+    }
 
     uint32_t pending = 0;
     for (int lane=0; lane<12; ++lane) {
@@ -298,13 +387,23 @@ void Game::place(int i, CarView& view) const {
 }
 
 void Game::snapshot(Frame& out) const {
+    Response& call=out.response;
+    call={};
+    call.block=blocked_;
+    call.kind=unit_;
+    call.vehicle=responder_;
+    call.calls=calls_;
+    call.rescues=rescues_;
+    call.diversions=diversions_;
+    if (unit_) call.seconds=(deadline_-tick_+Hz-1)/Hz;
+    if (tick_<resultUntil_) call.result=blocked_>=0 ? 2 : 1;
     out.tick = tick_;
     out.trips = trips_;
     out.leftTurns = leftTurns_;
     out.rightTurns = rightTurns_;
     out.waiting = waiting_;
     out.flow = totalSum_ ? int((movingSum_*100+totalSum_/2)/totalSum_) : 100;
-    const int points = int(100*trips_) - int(delayTicks_/Hz);
+    const int points = int(100*trips_ + Response::Bonus*rescues_) - int(delayTicks_/Hz);
     out.score = points>0 ? points : 0;
     out.longestWait = (worstStop_+Hz-1)/Hz;
     out.roundFlow = vehicleTicks_ ? uint32_t(((vehicleTicks_-delayTicks_)*100+vehicleTicks_/2)/vehicleTicks_) : 100;
@@ -320,6 +419,22 @@ void Game::snapshot(Frame& out) const {
     }
     for (int i=0; i<count_; ++i) {
         place(i,out.cars[i]);
+        const Car& c=cars_[i];
+        if (unit_ && c.id==responder_) {
+            const CarView& v=out.cars[i];
+            const int dx=v.x-240,dy=v.y-136;
+            call.proximity=255-smaller(255,(dx*dx+dy*dy)/250);
+            int road=c.lane, next=c.next;
+            for (int leg=c.leg;leg<3;++leg) {
+                const int j=junction(road,next);
+                if (leg!=c.leg || !c.crossing) {
+                    call.lights[call.remaining]=j;
+                    call.directions[call.remaining++]=road/3;
+                }
+                road=c.route.lanes[leg];
+                next=indexAt(road,j)+1;
+            }
+        }
         const int lane = cars_[i].lane;
         const int edge = lane/3==1 ? 38*Q : 0;
         if (!cars_[i].next && !motion_[i].speed && motion_[i].pos<=edge && out.hidden[lane]<99)
@@ -329,12 +444,21 @@ void Game::snapshot(Frame& out) const {
 
 bool Game::valid() const {
     if (wrongExit_ || delayTicks_>vehicleTicks_ || count_<0 || count_>128 || movingSum_>totalSum_) return false;
+    if (blocked_ < -1 || blocked_>5 || rescues_>calls_ || unit_>3 ||
+        (unit_ && (blocked_<0 || deadline_<=tick_))) return false;
+    int responders=0;
     uint32_t used[9] = {};
     for (int i=0; i<count_; ++i) {
         const Car& c = cars_[i];
         const int lane = c.lane, pos = motion_[i].pos;
-        if (c.color>=8 || lane>=12 || c.next>3 || c.leg>c.route.length || c.route.length>5 ||
+        if (c.color>=11 || lane>=12 || c.next>3 || c.leg>c.route.length || c.route.length>Route::Capacity ||
             (c.next==3)!=(c.leg==c.route.length)) return false;
+        if (unit_ && c.id==responder_) {
+            if (c.color!=7+unit_ || c.leg>=3 || c.route.length<3) return false;
+            ++responders;
+        }
+        if (blocked_>=0 && (lane/3)%2==0 && c.next>=1 && c.next<=2 &&
+            (lane%3)*2+(lane>=6 ? 2-c.next : c.next-1)==blocked_) return false;
         for (int k=0; k<i; ++k) {
             if (lane!=cars_[k].lane || c.next!=cars_[k].next) continue;
             int dx = pos-motion_[k].pos;
@@ -353,11 +477,13 @@ bool Game::valid() const {
             if (pos>center(lane,c.next)-Stop) return false;
             continue;
         }
+        if (traverses(j,c.outgoing(),blocked_)) return false;
         const uint32_t mask = pathMask(lane/3,c.bend());
         if ((used[j]&mask) || (signals_[j].phase<2 && signals_[j].phase!=((lane/3)&1)))
             return false;
         used[j] |= mask;
     }
+    if (responders!=int(unit_!=0)) return false;
     for (int i=0; i<9; ++i)
         if (signals_[i].phase>4 || signals_[i].used!=used[i]) return false;
     return true;
@@ -415,6 +541,7 @@ bool turnTrafficTest() {
     static Game test;
     auto setup = [&]() {
         test.reset(842);
+        test.nextCall_=UINT32_MAX;
         test.count_ = 0;
         for (auto& lane : test.lanes_) lane.due = 10000;
     };
@@ -479,6 +606,67 @@ bool turnTrafficTest() {
     return test.rightTurns_==1;
 }
 
+bool responseTest() {
+    static Game g;
+    static Frame f;
+    // Every scene must be accessible from a legal entrance in either city.
+    // Isolate each itinerary from normal arrivals and open its three lights.
+    for (int city=0;city<2;++city) for (int b=0;b<6;++b) {
+        g.reset(6+b-3*city,City(city));
+        g.count_=0;
+        for (auto& lane:g.lanes_) lane.due=10000;
+        g.nextCall_=1;
+        g.step();
+        g.snapshot(f);
+        const auto& r=f.response;
+        if (r.block!=b || r.kind!=1 || r.seconds!=30 || r.remaining!=3 ||
+            !district(City(city)).inbound(g.cars_[0].lane)) return false;
+        if (r.lights[2]/3!=b/2 || (r.lights[2]%3!=b%2 && r.lights[2]%3!=b%2+1)) return false;
+        for (int k=0;k<3;++k) {
+            const int j=r.lights[k];
+            if (f.signals[j]!=(r.directions[k]&1) && !g.tap(j)) return false;
+        }
+        for (int i=0;i<600 && g.unit_;++i) {
+            g.step();
+            if (!g.valid()) return false;
+        }
+        g.snapshot(f);
+        if (r.kind || r.result!=1 || r.block!=-1 || r.rescues!=1 ||
+            f.score!=Response::Bonus || f.trips) return false;
+        for (int i=0;i<200;++i) g.step();
+        if (g.rescues_!=1 || !g.valid()) return false;
+    }
+    // Hold the first approach on red. Verify expiry and the relief crew.
+    g.reset(6);
+    g.count_=0;
+    g.signals_[3].phase=1;
+    for (auto& lane:g.lanes_) lane.due=10000;
+    g.nextCall_=1;
+    for (int i=0;i<=600;++i) g.step();
+    g.snapshot(f);
+    if (f.response.result!=2 || f.response.rescues || f.response.block!=0 ||
+        g.motion_[0].pos!=center(1,0)-Stop) return false;
+    for (int t=0;t<8*Hz;++t) g.step();
+    if (g.blocked_!=-1 || g.unit_ || g.rescues_) return false;
+
+    // Reroute an existing car and a new arrival around the same incident.
+    g.reset(6);
+    g.count_=0;
+    g.blocked_=0;
+    g.spawn(0,0,0);
+    g.cars_[0].route={0,3,{0,0,0}};
+    g.diversions_=0;
+    g.reroute(g.cars_[0]);
+    if (g.diversions_!=1 || g.cars_[0].route.destination!=0 ||
+        g.cars_[0].outgoing()==0) return false;
+    for (int k=0;k<32;++k) {
+        g.count_=0;
+        g.spawn(0,0,0);
+        if (g.cars_[0].outgoing()==0) return false;
+    }
+    return g.diversions_>1;
+}
+
 bool rushTest() {
     static Game game;
     game.reset(4827543);
@@ -509,6 +697,7 @@ void Game::peakFixture() {
 bool waveTest() {
     static Game test;
     test.reset(24);
+    test.nextCall_=UINT32_MAX;
     test.count_ = 0;
     for (auto& lane : test.lanes_) lane.due = 20000;
     test.spawn(1,8*Q,0);

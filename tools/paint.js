@@ -595,6 +595,7 @@ function button(x, y, w, h, t, primary = false) {
   start(26, 20);
   box(1, 1, 24, 18, 8, '12233b', 1, 'ffc457', 1.8);
   await bake('backlog', 26, 20);
+  await require('./response')({start,box,label,bake,ln,cir,el,path,g,end});
   await require('./menus')({start,add,box,centered,label,button,bake});
   fs.mkdirSync('src/graphics', { recursive: true });
   fs.writeFileSync('src/graphics/Art.h', output);

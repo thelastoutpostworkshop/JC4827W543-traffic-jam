@@ -12,7 +12,20 @@ struct CarView {
     bool braking;
 };
 
+// A live dispatch replaces the district label. Each waypoint is a light
+// the player can control. Its incoming lane tells which axis needs green.
+struct Response {
+    int8_t block;               // -1 when open, otherwise row*2 + west/east half.
+    uint8_t kind, seconds, proximity; // 0 inactive, 1 ambulance, 2 fire, 3 police.
+    uint8_t result;             // 1 on time, 2 expired (brief HUD feedback).
+    uint8_t remaining, lights[3], directions[3];
+    uint16_t vehicle;
+    uint32_t calls, rescues, diversions;
+    static constexpr int Bonus=500;
+};
+
 struct Frame {
+    Response response;
     CarView cars[128];
     int count;
     // Row-major. 0/1 horizontal/vertical green, 2/3 amber, 4 all red.
@@ -73,12 +86,21 @@ private:
     uint32_t worstStop_;
     City city_;
     bool over_, wrongExit_;
+    int8_t blocked_;
+    uint8_t unit_;
+    uint16_t responder_;
+    uint32_t nextCall_, deadline_, reopen_, resultUntil_;
+    uint32_t calls_, rescues_, diversions_;
+    void dispatch(const int* tail);
+    void reroute(Car& c);
+    void resolve(bool arrived);
     uint32_t randomWord();
     uint32_t nextArrival(int lane, uint32_t scheduled) const;
     void spawn(int lane, int distance, int next, uint32_t scheduled = 0);
     void updateSignals();
     void place(int i, CarView& view) const;
 #if TJ_TEST
+    friend bool responseTest();
     friend bool trafficSelfTest();
     friend bool turnTrafficTest();
     friend bool rushTest();
@@ -88,6 +110,7 @@ private:
 };
 
 #if TJ_TEST
+bool responseTest();
 bool trafficSelfTest();
 bool turnTrafficTest();
 bool rushTest();

@@ -178,6 +178,8 @@ module.exports = async function menus({ start, add, box, centered, label, button
   panel(210);
   for (const x of [24, 33]) box(x, 21, 5, 19, 2, mint);
   label(49, 39, 'Paused', 23, 'ffffff', 700);
+  path('M157 27L161 31L157 35M162 27L166 31L162 35',null,'58e6ff',2);
+  label(174, 35, 'Guide the responders', 12.8, '85e9ff', 600);
   label(23, 61, 'Slide the volume bar left or right', 13, pale, 500);
   // The ten meter segments and level number are overlaid by Renderer.cpp.
   box(16, 70, 58, 36, 14, '2b4a66');
@@ -196,13 +198,17 @@ module.exports = async function menus({ start, add, box, centered, label, button
   await bake('pausePanel', 352, 210);
 
   panel(230);
-  label(22, 38, 'Round results', 22);
-  box(19, 53, 314, 1, 0, '396480');
+  label(22, 34, 'Round results', 22);
+  box(19, 46, 314, 1, 0, '396480');
   for (const [i, pair] of [['Trips', 'Time'], ['Score', 'Flow'], ['Best', 'Worst wait (s)']].entries()) {
-    centered(67 + 109 * i, 73, pair[0], 13, pale, 600);
-    centered(67 + 109 * i, 126, pair[1], 13, pale, 600);
-    if (i < 2) box(121 + 109 * i, 64, 1, 82, 0, '29516e');
+    centered(67 + 109 * i, 63, pair[0], 13, pale, 600);
+    centered(67 + 109 * i, 104, pair[1], 13, pale, 600);
+    if (i < 2) box(121 + 109 * i, 54, 1, 70, 0, '29516e');
   }
+  box(20, 132, 312, 26, 12, '143c53');
+  label(35, 150, 'On time', 13, '7affe0');
+  centered(123, 150, '/', 13, pale);
+  label(184, 150, 'Bonus', 13, '7affe0');
   button(16, 165, 153, 46, 'Cities');
   button(183, 165, 153, 46, 'Try again', true);
   await bake('endPanel', 352, 230);

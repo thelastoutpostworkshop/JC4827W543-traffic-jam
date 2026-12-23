@@ -34,8 +34,8 @@ int main(int argc,char**argv) {
     int seeds=argc>1?atoi(argv[1]):16;
     if (seeds<=0 || seeds>10000) return 2;
     if (!trafficSelfTest() || !turnTrafficTest() || !rushTest() ||
-        !gridlockTest() || !detourTest() || !routesSelfTest() || !waveTest()) return 3;
-    puts("city,seed,policy,ticks,trips,score,waiting,taps,peak,peakMoving");
+        !responseTest() || !incidentRouteTest() || !gridlockTest() || !detourTest() || !routesSelfTest() || !waveTest()) return 3;
+    puts("city,seed,policy,ticks,trips,score,waiting,taps,peak,peakMoving,calls,rescues,diversions");
     for (int city=0;city<2;city++)
     for (int s=0;s<seeds;s++) for (int p=0;p<4;++p) {
         uint32_t seed=4827543u+s;
@@ -62,7 +62,9 @@ int main(int argc,char**argv) {
             if (moving<f.count-int(f.waiting-f.pending)) moving=f.count-int(f.waiting-f.pending);
         }
         g.snapshot(f);
-        printf("%d,%u,%d,%u,%u,%d,%u,%d,%d,%d\n",city,seed,p,f.tick,f.trips,f.score,f.waiting,taps,peak,moving);
+        printf("%d,%u,%d,%u,%u,%d,%u,%d,%d,%d,%u,%u,%u\n",
+               city,seed,p,f.tick,f.trips,f.score,f.waiting,taps,peak,moving,
+               f.response.calls,f.response.rescues,f.response.diversions);
     }
     return 0;
 }

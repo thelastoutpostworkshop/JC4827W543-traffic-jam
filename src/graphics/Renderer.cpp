@@ -138,6 +138,9 @@ bool begin() {
     static_assert(sizeof(city)==sizeof(montreal) && sizeof(city)==sizeof(titleScreen));
     static_assert(sizeof(city)==Width*Height*sizeof(uint16_t));
     static_assert(sizeof(cars)==160*640*sizeof(uint16_t));
+    static_assert(sizeof(responders)==60*640*sizeof(uint16_t));
+    static_assert(sizeof(guideMarks)==192*96*sizeof(uint16_t));
+    static_assert(sizeof(beacons)==40*640*sizeof(uint16_t));
     static_assert(sizeof(indicators)==40*640*sizeof(uint16_t));
     static_assert(sizeof(brakes)==20*640*sizeof(uint16_t));
     image = static_cast<uint16_t*>(heap_caps_malloc(sizeof(city),MALLOC_CAP_SPIRAM));
@@ -152,7 +155,11 @@ const DirtyMap& damage() { return changed; }
 const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     const Frame &f = s.frame;
     static int lastMode=-1, lastHighlight=-1, lastLevel=-1, lastCountdown=0;
-    static uint8_t lamps[9]{}, oldQueues[12]{};
+    static uint8_t lamps[9]{}, oldQueues[12]{}, guides[9]{};
+    static int oldBlock=-1, oldStatus=-1;
+    const auto& call=f.response;
+    const int status=call.kind ? call.kind*100+call.seconds : call.result;
+    const int site=call.block;
     static bool oldOverload=false;
     static int oldFlow=-1;
     static uint32_t oldTrips=0, oldSeconds=0;
@@ -175,6 +182,8 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     }
     if (!changed.full && s.mode!=Mode::Running && lastLevel==s.volume &&
         lastHighlight==highlight && f.tick==last.tick) return image;
+    if (status!=oldStatus) mark(0,0,145,38);
+    oldStatus=status;
     if (lastLevel!=s.volume && s.mode==Mode::Paused) mark(VolumeBar::Left-5,107,157,24);
     if (lastCountdown!=f.countdown || (f.countdown && f.overloaded!=oldOverload))
         mark(140,170,200,32);
@@ -199,6 +208,27 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
             blit(x,y,19,33,map+y*Width+x,Width,false);
         }
     }
+    // Erase only the previous marker footprints before restoring signals.
+    if (oldBlock>=0 && site!=oldBlock) {
+        const int x=129+141*(oldBlock%2), y=53+84*(oldBlock/2);
+        blit(x,y,38,26,map+y*Width+x,Width,false);
+        mark(x,y,38,26);
+    }
+    if (site>=0) {
+        const int x=129+141*(site%2), y=53+84*(site/2);
+        blit(x,y,38,26,incident,38);
+        if (site!=oldBlock) mark(x,y,38,26);
+    }
+    oldBlock=site;
+    uint8_t nextGuide[9]={};
+    for (int i=0;i<call.remaining;++i)
+        nextGuide[call.lights[i]]=1+call.directions[i]+(!i && (f.tick/6)%2 ? 4 : 0);
+    for (int j=0;j<9;++j) {
+        const int x=53+141*(j%3), y=42+84*(j/3);
+        if (guides[j]!=nextGuide[j]) mark(x,y,48,48);
+        if (guides[j]) blit(x,y,48,48,map+y*Width+x,Width,false);
+        guides[j]=nextGuide[j];
+    }
     // Badges sit beside entrances, off the roadway. Clear their previous
     // footprints before composing cars in case a queue has drained.
     constexpr int bx[12] = {14,14,14,52,193,334,465,465,465,102,243,384};
@@ -219,6 +249,10 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         lamps[j]=f.signals[j];
         blit(cx-15,cy-15,30,30,map+(cy-15)*Width+cx-15,Width,false);
         blit(cx-15,cy-15,30,30,signals+30*f.signals[j],150);
+        if (guides[j]) {
+            const int tile=guides[j]-1;
+            blit(cx-24,cy-24,48,48,guideMarks+48*(tile%4)+192*48*(tile/4),192);
+        }
         if (j==highlight) {
             for (int x=-9;x<=9;++x)
                 for (int side=-1;side<=1;side+=2) image[(cy+side*16)*Width+cx+x]=0xffff;
@@ -237,7 +271,9 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         // Use the nearest sampled orientation halfway between physics ticks.
         const uint8_t heading = t<25000 ? from[i].heading : car.heading;
         const bool blink = f.tick && ((f.tick/7+car.id)%2==0);
-        const uint8_t lamps = (car.braking ? 4 : 0) |
+        const bool active=call.kind && car.id==call.vehicle;
+        const uint8_t flash=active ? (f.tick/5)%2+1 : 0;
+        const uint8_t lamps = (flash<<3) | (car.braking ? 4 : 0) |
                               (blink && car.indicator ? (car.indicator<0 ? 1 : 2) : 0);
         Marker &old=previous[i];
         if (i>=oldCount || x!=old.x || y!=old.y || car.id!=old.id ||
@@ -247,7 +283,10 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         }
         old = {int16_t(x),int16_t(y),car.id,heading,lamps};
         if (x<=-10 || x>=Width+10 || y<=28 || y>=Height+10) continue;
-        blit(x-10,y-10,20,20,cars+heading*160*20+car.color*20,160,true,38);
+        if (car.color>=8) {
+            blit(x-10,y-10,20,20,responders+heading*60*20+(car.color-8)*20,60,true,38);
+            if (flash) blit(x-10,y-10,20,20,beacons+heading*40*20+(flash-1)*20,40,true,38);
+        } else blit(x-10,y-10,20,20,cars+heading*160*20+car.color*20,160,true,38);
         if (lamps&4) blit(x-10,y-10,20,20,brakes+heading*20*20,20,true,38);
         if (lamps&3) {
             const auto* lights = indicators+heading*40*20+((lamps&2) ? 20 : 0);
@@ -255,6 +294,13 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         }
     }
     oldCount=f.count;
+    if (status) {
+        const int tile=call.kind ? call.kind-1 : call.result+2;
+        blit(4,5,132,30,dispatch+tile*30*132,132);
+        if (call.kind) number(115,11,call.seconds);
+        else if (call.result==1) number(120,11,Response::Bonus,true);
+        else number(118,11,0);
+    }
     char tmp[16];
     snprintf(tmp,sizeof(tmp),"%02u:%02u",unsigned((f.tick/1200)%100),unsigned((f.tick/20)%60));
     text(185,11,tmp);
@@ -291,15 +337,18 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         }
     } else if (s.mode==Mode::Finished) {
         blit(64,21,352,230,endPanel,352);
-        blit(283,35,112,32,ratingBadges+rating(f.score,s.city)*112*32,112);
-        number(131,98,int(f.trips),true);
-        number(240,98,f.score,true);
-        number(349,98,s.best,true);
+        blit(283,29,112,32,ratingBadges+rating(f.score,s.city)*112*32,112);
+        number(131,87,int(f.trips),true);
+        number(240,87,f.score,true);
+        number(349,87,s.best,true);
         snprintf(tmp,sizeof(tmp),"%02u:%02u",unsigned((f.tick/1200)%100),unsigned((f.tick/20)%60));
-        text(111,151,tmp);
+        text(111,129,tmp);
         snprintf(tmp,sizeof(tmp),"%u%%",unsigned(f.roundFlow));
-        text(240-int(strlen(tmp))*9/2,151,tmp);
-        number(349,151,f.longestWait);
+        text(240-int(strlen(tmp))*9/2,129,tmp);
+        number(349,129,f.longestWait);
+        number(167,157,call.rescues,true);
+        number(207,157,call.calls);
+        number(343,157,call.rescues*Response::Bonus,true);
     } else if (f.countdown>0) {
         blit(140,170,200,32,f.overloaded ? overload : warning,200);
         number(251,177,f.countdown);

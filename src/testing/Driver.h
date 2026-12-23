@@ -16,13 +16,25 @@ struct Driver {
             return -1;
         }
         if (policy==Policy::Rotation) return (f.tick/20)%9;
+        // Start the green wave for the next responder and hold each
+        // requested axis until it has entered its intersection.
+        unsigned reserved=0;
+        const auto& r=f.response;
+        for (int k=0;k<r.remaining;++k) {
+            const int j=r.lights[k];
+            reserved|=1u<<j;
+            if (f.signals[j]<2 && f.signals[j]!=(r.directions[k]&1)) {
+                changed[j]=f.tick;
+                return j;
+            }
+        }
         // Estimate demand using nearby vehicles on each approach. Include the
         // edge badges, but do not let an offscreen queue starve the cross street.
         int best=-1, highest=0;
         for (int j=0;j<9;++j) {
             const int open=f.signals[j], row=j/3, col=j%3;
             const int age=f.tick-changed[j];
-            if (open>1 || age<130) continue;
+            if ((reserved&(1u<<j)) || open>1 || age<130) continue;
             int q[2]={};
             for (int i=0;i<f.count;++i) {
                 const auto &c=f.cars[i];

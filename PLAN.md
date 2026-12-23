@@ -106,10 +106,16 @@ Check every assembly routine against a C++ reference with identical inputs and s
 
 Use [Arduino Maker Workshop MCP serial capture](docs/testing.md) to report case outcomes and the first mismatch. Time simulation, drawing, display transfer, and touch response separately. Record frame rate, active cars, memory, and audio underruns under load. Verify the core assignments and timing targets on hardware before treating them as achieved.
 
+## First build and remaining work
+
+The first Midtown implementation groups all four assembly entry points in [TrafficKernels.S](src/asm/TrafficKernels.S) and declares them in [Kernels.h](src/asm/Kernels.h). The simulation runs on core 0 and publishes a one-item snapshot queue. Core 1 handles touch, interpolation, and rendering. The sound task runs independently. The display driver sends full frames on screen changes and combines adjacent changed 16 × 16 tiles during play.
+
+The test profile compares assembly against C++ and exercises scripted touches through the game handler. [On-board results](docs/testing.md) cover 16–24 vehicles. Physical touch calibration, speaker quality, and a sustained 100-vehicle test remain open. The first map uses straight routes and a backlog limit in addition to stopped traffic for gridlock. Turning paths and external city data remain planned.
+
 ## Milestones
 
 - [ ] **1. Verify the board and visual design.** Build through Arduino Maker Workshop. Show the native Midtown concept, inspect colors and type, check all nine touch areas, play a soft cue, and capture a startup report.
-- [ ] **2. Play one intersection.** Implement the vehicle and junction assembly routines. Replay simulated touches through the normal input path. Pass queue, signal, and assembly comparison tests.
+- [x] **2. Play one intersection.** Implement the vehicle and junction assembly routines. Replay simulated touches through the normal input path. Pass queue, signal, and assembly comparison tests.
 - [ ] **3. Connect nine intersections.** Add the Midtown road network, assembly sprite drawing, turn paths, and downstream queues. Demonstrate a coordinated green wave across three lights.
 - [ ] **4. Finish a round.** Add rising demand, flow, scoring, audio, pause, gridlock, results, and retry. Confirm identical results for the same seed and touches.
 - [ ] **5. Test peak traffic.** Run the [on-board test plan](docs/testing.md) via Arduino Maker Workshop MCP. Review timing, memory, sound, and errors. Verify the play build with physical touch.

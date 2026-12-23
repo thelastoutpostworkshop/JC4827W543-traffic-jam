@@ -1,0 +1,170 @@
+#include "Renderer.h"
+#include <Arduino.h>
+#include <esp_heap_caps.h>
+
+namespace Renderer {
+namespace {
+#include "Art.h"
+constexpr int Width = 480, Height = 272;
+uint16_t *image = nullptr, *map = nullptr;
+struct Marker { int16_t x, y; uint16_t id; };
+Marker previous[128];
+int oldCount = 0;
+bool restoreAll = true;
+DirtyMap changed{};
+void mark(int x, int y, int w, int h) {
+    const int x1=max(0,x)/16, y1=max(0,y)/16;
+    const int x2=min(Width,x+w), y2=min(Height,y+h);
+    if (x2<=0 || y2<=0 || x>=Width || y>=Height) return;
+    const uint32_t mask=((1u<<((x2+15)/16))-1) & ~((1u<<x1)-1);
+    for (int row=y1; row*16<y2; ++row) changed.rows[row] |= mask;
+}
+
+void blit(int x, int y, int w, int h, const uint16_t* src, int stride,
+          bool masked = true, int top = 0) {
+    if (x+w<=0 || x>=Width || y+h<=top || y>=Height) return;
+    if (x < 0) { src -= x; w += x; x = 0; }
+    if (y < top) {
+        if (y+h <= top) return;
+        src += (top-y)*stride; h -= top-y; y = top;
+    }
+    if (w > Width-x) w = Width-x;
+    if (h > Height-y) h = Height-y;
+    if (w <= 0 || h <= 0) return;
+    for (int i = 0; i < h; ++i) {
+        auto* row = image + (y+i)*Width + x;
+        if (masked) tj_sprite(row, src+i*stride, w);
+        else tj_copy(row, src+i*stride, w);
+    }
+}
+
+void text(int x, int y, const char* s, bool accent=false) {
+    for (; *s; ++s) {
+        const int index = *s == ':' ? 10 : *s == '%' ? 11 : *s == '-' ? 12 : *s - '0';
+        if (index >= 0 && index < 13)
+            blit(x, y, 9, 18, digits+index*9+(accent ? 117*18 : 0), 117);
+        x += index == 10 ? 5 : 9;
+    }
+}
+void number(int x, int y, int value, bool accent=false) {
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%d", value);
+    text(x-int(strlen(buf))*9/2, y, buf, accent);
+}
+
+// Match cars once per tick. The latest pair of snapshots stays immutable.
+Frame last;
+Marker from[128];
+uint32_t tickStamp;
+void interpolate(const Frame& f, uint32_t stamp) {
+    if (stamp == tickStamp) return;
+    for (int i=0; i<f.count; ++i) {
+        const auto &car = f.cars[i];
+        from[i] = {car.x,car.y};
+        if (last.tick+1 != f.tick) continue;
+        for (int j=0; j<last.count; ++j) {
+            const auto &other=last.cars[j];
+            if (other.id == car.id) { from[i] = {other.x,other.y}; break; }
+        }
+    }
+    last = f;
+    tickStamp = stamp;
+}
+
+void restore(int x, int y) {
+    const int left = x<10 ? 0 : x-10, top = y<10 ? 0 : y-10;
+    if (left<Width && top<Height)
+        blit(left,top,20,20,map+top*Width+left,Width,false);
+}
+} // namespace
+
+bool begin() {
+    static_assert(sizeof(city)==Width*Height*sizeof(uint16_t));
+    image = static_cast<uint16_t*>(heap_caps_malloc(sizeof(city),MALLOC_CAP_SPIRAM));
+    map = static_cast<uint16_t*>(heap_caps_malloc(sizeof(city),MALLOC_CAP_SPIRAM));
+    if (!map || !image) return false;
+    tj_copy(map,city,Width*Height);
+    return true;
+}
+
+const DirtyMap& damage() { return changed; }
+
+const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
+    const Frame &f = s.frame;
+    static int lastMode=-1, lastHighlight=-1, lastLevel=-1, lastCountdown=0;
+    static uint8_t lamps[9]{};
+    static int oldFlow=-1;
+    static uint32_t oldTrips=0, oldSeconds=0;
+    changed = {};
+    changed.full = lastMode != int(s.mode);
+    if (lastLevel!=s.volume && s.mode==Mode::Paused) mark(175,138,200,12);
+    if (lastCountdown!=f.countdown) mark(140,170,200,32);
+    if (oldTrips!=f.trips || oldFlow!=f.flow || oldSeconds!=f.tick/20)
+        mark(180,10,220,20);
+    oldTrips=f.trips;
+    oldFlow=f.flow;
+    oldSeconds=f.tick/20;
+    lastCountdown=f.countdown;
+    lastMode=int(s.mode);
+    lastLevel=s.volume;
+    if (restoreAll) tj_copy(image,map,Width*Height);
+    else {
+        for (int i=0; i<oldCount; ++i) restore(previous[i].x,previous[i].y);
+        tj_copy(image,map,38*Width);
+    }
+    restoreAll = s.mode!=Mode::Running || f.countdown>0 || highlight>=0;
+    for (int j=0; j<9; ++j) {
+        int cx=77+141*(j%3), cy=66+84*(j/3);
+        if(lamps[j]!=f.signals[j] || j==highlight || j==lastHighlight)
+            mark(cx-16,cy-16,32,33);
+        lamps[j]=f.signals[j];
+        blit(cx-15,cy-15,30,30,map+(cy-15)*Width+cx-15,Width,false);
+        blit(cx-15,cy-15,30,30,signals+30*f.signals[j],150);
+        if (j==highlight) {
+            for (int x=-9;x<=9;++x)
+                for (int side : {-1,1}) image[(cy+side*16)*Width+cx+x]=0xffff;
+        }
+    }
+    lastHighlight=highlight;
+    for (int i=f.count; i<oldCount; ++i)
+        mark(previous[i].x-10,previous[i].y-10,20,20);
+    interpolate(f,s.stamp);
+    const uint32_t age = now-s.stamp;
+    const int t = age<50000 ? int(age) : 50000;
+    for (int i=0; i<f.count; ++i) {
+        const auto &car=f.cars[i];
+        int x = (from[i].x*(50000-t) + car.x*t + 25000) / 50000;
+        int y = (from[i].y*(50000-t) + car.y*t + 25000) / 50000;
+        Marker &old=previous[i];
+        if (i>=oldCount || x!=old.x || y!=old.y || car.id!=old.id) {
+            if (i<oldCount) mark(old.x-10,old.y-10,20,20);
+            mark(x-10,y-10,20,20);
+        }
+        old = {int16_t(x),int16_t(y),car.id};
+        if (x<=-10 || x>=Width+10 || y<=28 || y>=Height+10) continue;
+        blit(x-10,y-10,20,20,cars+car.dir*120*20+car.color*20,120,true,38);
+    }
+    oldCount=f.count;
+    char tmp[16];
+    snprintf(tmp,sizeof(tmp),"%02u:%02u",unsigned((f.tick/1200)%100),unsigned((f.tick/20)%60));
+    text(185,11,tmp);
+    number(291,11,int(f.trips));
+    if (f.flow<0) strcpy(tmp,"-");
+    else snprintf(tmp,sizeof(tmp),"%d%%",f.flow);
+    text(375-int(strlen(tmp))*9/2,11,tmp,true);
+    if (s.mode==Mode::Ready) {
+        blit(127,169,226,32,hint,226);
+    } else if (s.mode==Mode::Paused) {
+        blit(89,35,302,202,pausePanel,302);
+        for(int i=0;i<24;++i)image[145*Width+190+48*s.volume+i]=0x6fb9;
+    } else if (s.mode==Mode::Finished) {
+        blit(89,35,302,202,endPanel,302);
+        number(167,123,int(f.trips),true);
+        number(311,123,f.score,true);
+    } else if (f.countdown>0) {
+        blit(140,170,200,32,warning,200);
+        number(251,177,f.countdown);
+    }
+    return image;
+}
+} // namespace Renderer

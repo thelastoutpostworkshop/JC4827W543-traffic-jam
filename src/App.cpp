@@ -1,0 +1,238 @@
+#include "App.h"
+#include "engine/Controls.h"
+#include "graphics/Renderer.h"
+#include "hardware/Board.h"
+#include <Arduino.h>
+#include <Preferences.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
+
+namespace {
+constexpr uint32_t Seed = 4827543;
+constexpr uint32_t TickMs = 50;
+QueueHandle_t snapshots, commands;
+Preferences settings;
+bool started = false;
+Screen view{};
+TouchFilter finger;
+int highlight = -1;
+uint32_t clearAt = 0;
+uint8_t savedLevel = 1;
+
+// This state is private to the simulation task after initialization.
+Game game;
+Screen state{};
+void restart() {
+    game.reset(Seed);
+    state.mode = Mode::Ready;
+    state.taps = 0;
+    game.snapshot(state.frame);
+}
+
+void handle(Point p) {
+    if (state.mode == Mode::Finished) {
+        if (p.x >= 135 && p.x < 345 && p.y >= 160 && p.y < 222) restart();
+    } else if (state.mode == Mode::Paused) {
+        if (p.y >= 104 && p.y < 152 && p.x >= 178 && p.x < 370) {
+            state.volume = (p.x - 178) / 48;
+        } else if (p.y >= 160 && p.y < 222) {
+            if (p.x >= 103 && p.x < 226) restart();
+            else if (p.x >= 226 && p.x < 380)
+                state.mode = state.frame.tick ? Mode::Running : Mode::Ready;
+        }
+    } else if (p.y < 43 && p.x >= 433) {
+        state.mode = Mode::Paused;
+    } else {
+        const int j = junction(p);
+        if (j >= 0 && game.tap(j)) {
+            ++state.taps;
+            state.mode = Mode::Running;
+        }
+    }
+}
+
+#if TJ_TEST
+// The capture connection is read-only. Repeat a whole suite every eight
+// seconds so attaching mid-run never requires a command or a board reset.
+uint32_t run = 0, savedTick = 0;
+int cases = 0, failed = 0;
+TouchFilter synthetic;
+void check(const char* name, bool pass) {
+    ++cases;
+    if (!pass) ++failed;
+    Serial.printf("CASE run=%u %s %s tick=%u\n",run,name,pass?"PASS":"FAIL",state.frame.tick);
+}
+void inject(bool down,int x,int y) {
+    if(synthetic.pressed(down)) handle({int16_t(x),int16_t(y)});
+}
+void click(int x,int y) { inject(true,x,y); inject(false,x,y); }
+void replay(int i) {
+    if(i==0) {
+        ++run;
+        cases=failed=0;
+        Serial.printf("BEGIN build=midtown-2 suite=1 run=%u seed=%u\n",run,Seed);
+        restart();
+        state.volume=0;
+        check("assembly",tj_selftest());
+        check("traffic",trafficSelfTest());
+        check("mapping",junction({53,42})==0 && junction({52,42})==-1 &&
+              junction({101,66})==-1 && junction({455,110})==-1);
+    }
+    if(i==2) {click(455,110);check("outside",state.mode==Mode::Ready && !state.taps);}
+    if(i==4) inject(true,218,150);
+    if(i==5) {inject(true,77,66);inject(false,77,66);click(218,150);}
+    if(i==6) check("hold-and-retap",state.taps==1 && state.frame.signals[4]==2);
+    if(i==17) check("clearance",state.frame.signals[4]==4);
+    if(i==66) check("opposing-green",state.frame.signals[4]==1);
+    if(i>=67 && i<=75) {
+        int j=i-67;
+        if(j!=4) click(77+141*(j%3),66+84*(j/3));
+    }
+    if(i==78) check("all-nine",state.taps==9);
+    if(i==85) {savedTick=state.frame.tick;click(457,21);}
+    if(i==90) {check("paused",state.mode==Mode::Paused && state.frame.tick==savedTick);click(256,128);}
+    if(i==93) {check("sound-level",state.volume==1);click(201,128);click(290,185);}
+    if(i==100) check("resume",state.mode==Mode::Running && state.frame.tick>savedTick && !state.volume);
+    if(i==139) {check("invariants",state.healthy && game.valid());click(456,20);click(159,188);}
+    if(i==142) {
+        check("restart",state.frame.tick==0 && !state.taps && state.mode==Mode::Ready);
+        Serial.printf("END build=midtown-2 run=%u expected=13 cases=%d passed=%d failed=%d\n",
+                      run,cases,cases-failed,failed);
+    }
+}
+#endif
+
+void simulate(void*) {
+    TickType_t wake=xTaskGetTickCount();
+    uint32_t phase=0;
+    for (;;) {
+#if TJ_TEST
+        replay(phase++%160);
+#else
+        Point p;
+        while(xQueueReceive(commands,&p,0)==pdTRUE) handle(p);
+#endif
+        const uint32_t start=micros();
+        if(state.mode==Mode::Running) game.step();
+        game.snapshot(state.frame);
+        if(state.frame.over) state.mode=Mode::Finished;
+        state.stepUs=micros()-start;
+#if TJ_TEST
+        state.healthy &= game.valid();
+#endif
+        state.stamp=micros();
+        xQueueOverwrite(snapshots, &state);
+        vTaskDelayUntil(&wake,pdMS_TO_TICKS(TickMs));
+    }
+}
+
+void pollTouch() {
+#if !TJ_TEST
+    Point p{};
+    const bool down=Board::touch(p.x,p.y);
+    if (!finger.pressed(down)) return;
+    if (xQueueSend(commands,&p,0)!=pdTRUE) return;
+    if(view.mode==Mode::Running || view.mode==Mode::Ready) {
+        highlight=junction(p);
+        clearAt=millis()+115;
+    }
+    Serial.printf("TAP x=%d y=%d junction=%d tick=%u\n",p.x,p.y,junction(p),view.frame.tick);
+#endif
+}
+
+void sendChanges(const uint16_t *image) {
+    const auto &changed=Renderer::damage();
+    if(changed.full) {
+        Board::present(image);
+        return;
+    }
+    for (int row=0; row<17; ++row) {
+        uint32_t bits=changed.rows[row];
+        while (bits) {
+            const int left=__builtin_ctz(bits);
+            const int n=__builtin_ctz(~(bits>>left));
+            Board::presentStrip(16*left,16*row,16*n,image);
+            bits &= ~(((1u<<n)-1)<<left);
+        }
+    }
+}
+
+void updateView() {
+    const uint32_t taps=view.taps;
+    const int countdown=view.frame.countdown;
+    const Mode old=view.mode;
+    if(xQueueReceive(snapshots,&view,0)!=pdTRUE) return;
+    if(view.volume!=savedLevel) {
+        Board::volume(view.volume);
+        savedLevel=view.volume;
+#if !TJ_TEST
+        settings.putUChar("volume",savedLevel);
+        Board::cue(1);
+#endif
+    }
+    if(old!=Mode::Finished && view.mode==Mode::Finished) Board::cue(3);
+    else if(!countdown && view.frame.countdown>0) Board::cue(2);
+    else if(view.taps>taps) Board::cue(1);
+}
+} // namespace
+
+void startTrafficJam() {
+    Serial.begin(115200);
+    // USB Serial/JTAG can be powered while no host reads its ring buffer.
+    // Drop diagnostics under backpressure instead of stalling either core.
+    Serial.setTxTimeoutMs(0);
+    delay(250);
+    Serial.printf("Traffic Jam | Midtown 2 | test=%d\n",TJ_TEST);
+    if (!Board::begin() || !Renderer::begin()) return;
+    snapshots=xQueueCreate(1,sizeof(Screen));
+    commands=xQueueCreate(16,sizeof(Point));
+    if(!snapshots || !commands) return;
+#if TJ_TEST
+    savedLevel=0;
+#else
+    if(settings.begin("traffic-jam",false)) savedLevel=settings.getUChar("volume",1);
+    if(savedLevel>3) savedLevel=1;
+#endif
+    Board::volume(savedLevel);
+    state.volume=savedLevel;
+    state.healthy=true;
+    restart();
+    view=state;
+    started=xTaskCreatePinnedToCore(simulate,"traffic",8192,nullptr,2,nullptr,0)==pdPASS;
+}
+
+void updateTrafficJam() {
+    if(!started) {
+        Serial.println("ERROR initialization failed. Check LCD, GT911, and OPI PSRAM.");
+        delay(1000);
+        return;
+    }
+    static uint32_t deadline=0, report=millis(), frames=0, draw=0, send=0;
+    pollTouch();
+    updateView();
+    uint32_t t=micros();
+    if (int32_t(t-deadline)<0) {delay(1);return;}
+    deadline=t+33333;
+    if(highlight>=0 && int32_t(millis()-clearAt)>=0) highlight=-1;
+    const auto *image=Renderer::paint(view,highlight,t);
+    uint32_t drawn=micros();
+    sendChanges(image);
+    draw+=drawn-t;
+    send+=micros()-drawn;
+    ++frames;
+    const uint32_t now=millis();
+    if(now-report>=1000) {
+        char reportLine[224];
+        int len=snprintf(reportLine,sizeof(reportLine),"MIDTOWN test=%d tick=%u cars=%d waiting=%u flow=%d trips=%u taps=%u "
+                      "fps=%.1f sim_us=%u draw_us=%u lcd_us=%u heap=%u psram=%u\n",
+            TJ_TEST,view.frame.tick,view.frame.count,view.frame.waiting,view.frame.flow,
+            view.frame.trips,view.taps,frames*1000.f/(now-report),view.stepUs,
+            draw/frames,send/frames,ESP.getFreeHeap(),ESP.getPsramSize());
+        if (len>0 && len<int(sizeof(reportLine)) && Serial.availableForWrite()>=len)
+            Serial.write(reinterpret_cast<const uint8_t*>(reportLine),len);
+        report=now;
+        frames=draw=send=0;
+    }
+    delay(1);
+}

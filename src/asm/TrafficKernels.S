@@ -1,0 +1,115 @@
+// ESP32-S3 Xtensa LX7, windowed ABI. Ordinary .text sections use flash by default.
+
+    .section .text.tj_step, "ax", @progbits
+    .align 4
+    .global tj_step
+    .type tj_step, @function
+tj_step:
+    entry   a1, 32
+    movi    a8, 0
+    movi    a9, -1
+    srli    a9, a9, 1
+    addi    a9, a9, -8          // INT32_MAX - acceleration
+    loopnez a3, .Ltj_step_end
+    l32i    a4, a2, 0           // pos
+    l32i    a5, a2, 4           // speed
+    l32i    a6, a2, 8           // limit
+    l32i    a7, a2, 12          // cruise
+    min     a5, a5, a9          // Accelerate without signed overflow.
+    addi    a5, a5, 8
+    max     a6, a6, a4          // A limit behind the car leaves zero space.
+    sub     a6, a6, a4          // Unsigned gap can span the entire signed range.
+    min     a5, a5, a7
+    max     a5, a5, a8
+    minu    a5, a5, a6
+    add     a4, a4, a5
+    s32i    a5, a2, 4
+    s32i    a4, a2, 0
+    addi    a2, a2, 16
+.Ltj_step_end:
+    retw
+    .size tj_step, .-tj_step
+
+    .section .text.tj_reserve, "ax", @progbits
+    .align 4
+    .global tj_reserve
+    .type tj_reserve, @function
+tj_reserve:
+    entry   a1, 32
+    beqz    a5, .Ltj_denied
+    blti    a4, 1, .Ltj_denied
+    l32i    a6, a2, 0
+    and     a7, a6, a3
+    bnez    a7, .Ltj_denied
+    or      a6, a6, a3
+    s32i    a6, a2, 0
+    movi    a2, 1
+    retw
+.Ltj_denied:
+    movi    a2, 0
+    retw
+    .size tj_reserve, .-tj_reserve
+
+    .section .text.tj_copy, "ax", @progbits
+    .align 4
+    .global tj_copy
+    .type tj_copy, @function
+tj_copy:
+    entry   a1, 32
+    beqz    a4, .Ltj_copy_done
+    xor     a5, a2, a3
+    bbsi    a5, 1, .Ltj_copy_pixels  // Differing offsets cannot align together.
+    bbci    a2, 1, .Ltj_copy_words
+    l16ui   a5, a3, 0                // Peel one pixel to align both rows.
+    addi    a3, a3, 2
+    s16i    a5, a2, 0
+    addi    a2, a2, 2
+    addi    a4, a4, -1
+.Ltj_copy_words:
+    srli    a5, a4, 3
+    loopnez a5, .Ltj_copy_bulk_end
+    l32i    a6, a3, 0
+    l32i    a7, a3, 4
+    l32i    a8, a3, 8
+    l32i    a9, a3, 12
+    s32i    a6, a2, 0
+    s32i    a7, a2, 4
+    s32i    a8, a2, 8
+    s32i    a9, a2, 12
+    addi    a3, a3, 16
+    addi    a2, a2, 16
+.Ltj_copy_bulk_end:
+    extui   a5, a4, 1, 2            // Zero to three remaining pixel pairs.
+    loopnez a5, .Ltj_copy_pairs_end
+    l32i    a6, a3, 0
+    addi    a3, a3, 4
+    s32i    a6, a2, 0
+    addi    a2, a2, 4
+.Ltj_copy_pairs_end:
+    extui   a4, a4, 0, 1
+.Ltj_copy_pixels:
+    loopnez a4, .Ltj_copy_done
+    l16ui   a5, a3, 0
+    addi    a3, a3, 2
+    s16i    a5, a2, 0
+    addi    a2, a2, 2
+.Ltj_copy_done:
+    retw
+    .size tj_copy, .-tj_copy
+
+    .section .text.tj_sprite, "ax", @progbits
+    .align 4
+    .global tj_sprite
+    .type tj_sprite, @function
+tj_sprite:
+    entry   a1, 32
+    loopnez a4, .Ltj_sprite_done
+    l16ui   a5, a3, 0
+    addi    a3, a3, 2
+    beqz    a5, .Ltj_sprite_skip
+    s16i    a5, a2, 0
+.Ltj_sprite_skip:
+    addi    a2, a2, 2
+.Ltj_sprite_done:
+    retw
+    .size tj_sprite, .-tj_sprite

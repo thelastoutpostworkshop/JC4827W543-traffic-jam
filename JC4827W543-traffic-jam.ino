@@ -1,9 +1,6 @@
-// Traffic Jam - JC4827W543C
-// Sketch entry point for Arduino Maker Workshop. See PLAN.md for milestones.
-// This placeholder does not initialize the display, touch controller, or speaker.
+// Traffic Jam | Guition JC4827W543C
+// Arduino Maker Workshop profiles: midtown (play), midtown-test (replay).
+#include "src/App.h"
 
-void setup() {}
-
-void loop() {
-  delay(1000);
-}
+void setup() { startTrafficJam(); }
+void loop() { updateTrafficJam(); }

@@ -63,6 +63,10 @@ The 128 patterns per district produced 1,024 rounds and 3,002,540 simulation tic
 
 Queue-aware play outscored rotation in 114 of 128 Midtown patterns and 122 of 128 Montréal patterns. On the built-in Midtown seed, rotation scored 19,590 and the queue-aware player scored 17,023. Human difficulty still needs play testing. The desktop renderer passed 1,727 frame comparisons.
 
+### Longer run
+
+With `./simulate 512`, the same four drivers completed 4,096 rounds across both districts. All 12,009,112 simulation ticks passed the engine checks. The longest round lasted 5,475 ticks, under the six-minute test cutoff. Queue-aware play beat rotation in 444 of 512 Midtown patterns and 487 of 512 Montréal patterns. The largest simultaneous moving counts were 50 in Midtown and 35 in Montréal. These runs include the original 128 patterns.
+
 ## Cities 2 on the JC4827W543C
 
 Two captures of 57 and 60 seconds through Arduino Maker Workshop on COM8 included 3 complete suite 7 runs. Each passed all 40 checks. Runs cut off at either end of the capture do not count. The first capture contained 21 accelerated round reports. For each report the tick count, trips, taps and score matched the desktop run for the same city, policy and starting seed. The longest reported step plus snapshot during those rounds was 322 microseconds against the 50,000 microsecond tick interval. Free heap was identical before and after every reported ten-round batch.
@@ -90,6 +94,10 @@ Cycles per call from the first capture, in order. The benchmark uses warmed inte
 | Draw a 20-pixel row | 100, 139 |
 | Scalar baseline on the same rows | 137, 166 |
 
+## Play build
+
+The play profile used 1,885,224 of 3,145,728 application bytes and 53,032 of 327,680 bytes of static RAM. These figures exclude runtime allocations. The linker map contained `tj_step`, `tj_reserve`, `tj_copy`, `tj_sprite` and `tj_turn`. The test driver and scalar benchmark were absent. After the verified upload on COM8, the board reported Cities 2 with `test=0`, detected the GT911 at `0x5D`, initialized I²S and entered `TITLE` at tick zero.
+
 ## Earlier renderer comparison
 
 The initial Midtown smoke run used Arduino Maker Workshop MCP on COM8 at 115200 baud. The board reported 4 MB flash, 8 MB PSRAM, GT911 detection at 0x5D, and successful I²S initialization. Two 26-second captures each contained three complete runs with all 13 checks passing. Partial runs at the capture boundaries were excluded from the pass count.
@@ -112,4 +120,9 @@ These are arithmetic means of the once-per-second reports with a nonzero simulat
 
 ## Physical checks
 
-Use a five-point calibration screen and tap one live intersection on the actual device. Compare raw and mapped positions in the capture. Check small text, color order, smooth turns, and responsiveness at peak demand. Listen for clicks, static, or repeated warnings. Record physical display, touch, and speaker checks separately because synthetic input and serial output alone cannot establish these results.
+These checks require the actual display and speaker. They remain open after the automated replay.
+
+1. In the play profile, choose Midtown. Tap the center light, hold, then release. Expect one switch, a brief highlight and one click if sound is on. Try all four corner junctions and verify that adjacent lights stay put.
+2. Pause and test Off and level 1. Resume, then switch lights quickly. Listen for repeated clicks, static or a warning that keeps playing after a queue clears.
+3. Use Pause → Cities to open Montréal. Check the small orange indicators, queue badges, work lights and the boat as it disappears beneath the bridge. Confirm that vehicles stay away from the barricades.
+4. Finish a scored round. Compare the result with the record in the pause menu after a retry. Power cycle and check the city's record and volume again. Switch cities and confirm the records remain separate.

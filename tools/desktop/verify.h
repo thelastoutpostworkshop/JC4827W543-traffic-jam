@@ -98,7 +98,7 @@ void setRecord(Screen& s,int city,int score) {
 }
 
 void verifyRecords(Screen& s) {
-    constexpr int scores[CityCount]={16282,9839,26396};
+    constexpr int scores[CityCount]={16027,11106,25717};
     draw(s);
     static uint16_t empty[480*272],single[480*272];
     memcpy(empty,lcd,sizeof(lcd));
@@ -182,6 +182,24 @@ int main(int argc,char** argv) {
     s.mode=Mode::Title;
     verifyRecords(s);
     verifyIntro(s);
+    s.mode=Mode::Guide;
+    for (int page=0;page<3;++page) {
+        s.guidePage=page;
+        draw(s,page==0?"guide-lights.bin":page==1?"guide-rescue.bin":"guide-score.bin");
+        if (!Renderer::damage().full) ++errors;
+        draw(s);
+        if (tx.count) ++errors;
+        if (!page) {
+            static uint16_t first[480*272];
+            memcpy(first,lcd,sizeof(lcd));
+            s.guideFlipped=true;
+            draw(s,"guide-switched.bin");
+            if (!memcmp(first,lcd,sizeof(lcd))) ++errors;
+            s.guideFlipped=false;
+            draw(s);
+            if (memcmp(first,lcd,sizeof(lcd))) ++errors;
+        }
+    }
     for (int city=0;city<CityCount;++city) {
         s.city=City(city);
         s.records[city]=0;
@@ -239,7 +257,16 @@ int main(int argc,char** argv) {
             }
             if (i==175 || i==1024) {
                 s.mode=Mode::Paused;
+                s.volume=7;
                 draw(s,"pause.bin");
+                static uint16_t paused[480*272];
+                memcpy(paused,lcd,sizeof(lcd));
+                s.mode=Mode::Guide;
+                s.guidePage=0;
+                draw(s);
+                s.mode=Mode::Paused;
+                draw(s);
+                if (memcmp(paused,lcd,sizeof(lcd))) ++errors;
                 const uint8_t levels[]={10,9,0};
                 for (auto level:levels) {
                     s.volume=level;
@@ -252,7 +279,9 @@ int main(int argc,char** argv) {
         if (!s.frame.over || !shown) ++errors;
         s.records[city]=s.frame.score;
         s.mode=Mode::Finished;
+        s.newBest=true;
         draw(s,paris?"paris-end.bin":city?"mtl-end.bin":"end.bin");
+        s.newBest=false;
         s.mode=Mode::Title;
         draw(s);
     }

@@ -2,8 +2,10 @@
 // A capture can start halfway through one run and end halfway through another.
 'use strict';
 const fs = require('node:fs');
-const build = 'records-1';
+const build = '1.0.0';
 const checks = new Set([
+  'guide-first', 'guide-practice', 'guide-next', 'guide-back', 'guide-done',
+  'guide-once', 'guide-help', 'guide-skip', 'guide-paused',
   'card-records', 'records-back',
   'street-kernel', 'intro-audio', 'intro-clock', 'intro-replay',
   'about', 'about-back', 'intro-stop', 'intro-skip',
@@ -23,13 +25,13 @@ const checks = new Set([
 function verify(text) {
   let active, complete = 0;
   for (const line of text.split(/\r?\n/)) {
-    const fields = Object.fromEntries([...line.matchAll(/(\w+)=([\w-]+)/g)].map(m => [m[1], m[2]]));
+    const fields = Object.fromEntries([...line.matchAll(/(\w+)=([\w.-]+)/g)].map(m => [m[1], m[2]]));
     if (/task_wdt:|Guru Meditation|panic'ed|abort\(\)|^ERROR |^CASE .* FAIL\b/.test(line)) {
       throw new Error(line);
     }
     if (line.startsWith('BEGIN ')) {
       if (active) throw new Error('Run interrupted before END');
-      if (fields.build !== build || fields.suite !== '13' || !fields.run || fields.seed !== '4827543')
+      if (fields.build !== build || fields.suite !== '14' || !fields.run || fields.seed !== '4827543')
         throw new Error('Unexpected replay header: ' + line);
       active = { id: fields.run, missing: new Set(checks) };
     } else if (active && line.startsWith('CASE ')) {

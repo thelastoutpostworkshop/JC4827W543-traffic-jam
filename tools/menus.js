@@ -209,14 +209,21 @@ module.exports = async function menus({ start, add, box, centered, label, button
   path(road, null, '2a5674', 50, 0.35);
   path(road, null, '0b213a', 46, 0.87);
   add(`<path d="${road}" fill="none" stroke="#477590" stroke-dasharray="10 9" stroke-width="2" opacity=".48"/>`);
-  box(19, 20, 63, 29, 14.5, '041427', 1, '587a92');
+  box(13, 22, 48, 24, 12, '041427', 1, '587a92');
   for (const [i, color] of ['ff4c40', 'ffb816', '00f392'].entries()) {
-    dot(32.5 + 18 * i, 34.5, 8.4, color, 0.15);
-    dot(32.5 + 18 * i, 34.5, 6.2, color);
-    dot(31 + 18 * i, 32.5, 2, 'ffffff', 0.54);
+    dot(23 + 14 * i, 34, 6.5, color, 0.15);
+    dot(23 + 14 * i, 34, 5, color);
+    dot(22 + 14 * i, 32.5, 1.5, 'ffffff', 0.54);
   }
-  add('<text x="93" y="47" font-family="Segoe UI,Arial,sans-serif" font-weight="800" font-size="35" letter-spacing="-1" fill="white">Traffic <tspan fill="#65f6c7">Jam</tspan></text>');
+  add('<text x="68" y="44" font-family="Segoe UI,Arial,sans-serif" font-weight="800" font-size="26" letter-spacing="-1" fill="white">Traffic <tspan fill="#65f6c7">Jam</tspan></text>');
   // Title controls have a larger invisible hit area above the cards.
+  function helpButton(x,y,w) {
+    box(x, y, w, 37, 18.5, '143f54', 1, '5790a4');
+    dot(x+16, y+18.5, 9, '80e7ff');
+    centered(x+16, y+23.5, '?', 14, navy, 800);
+    label(x+29, y+24, 'Help', 15, 'ffffff', 700);
+  }
+  helpButton(204,16,71);
   box(283, 16, 81, 37, 18.5, '163852', 1, '537993');
   path('M298 28L308 34.5L298 41Z', mint);
   label(315, 40, 'Intro', 16, 'ffffff', 700);
@@ -285,8 +292,7 @@ module.exports = async function menus({ start, add, box, centered, label, button
   panel(210);
   for (const x of [24, 33]) box(x, 21, 5, 19, 2, mint);
   label(49, 39, 'Paused', 23, 'ffffff', 700);
-  path('M157 27L161 31L157 35M162 27L166 31L162 35',null,'58e6ff',2);
-  label(174, 35, 'Guide the responders', 12.8, '85e9ff', 600);
+  helpButton(258,11,73);
   label(23, 61, 'Slide the volume bar left or right', 13, pale, 500);
   // The ten meter segments and level number are overlaid by Renderer.cpp.
   box(16, 70, 58, 36, 14, '2b4a66');
@@ -298,7 +304,9 @@ module.exports = async function menus({ start, add, box, centered, label, button
   for (let i = 0; i < 10; ++i) box(129 + 12 * i, 80, 9, 16, 2, '395d78');
   box(288, 70, 46, 36, 14, '2b4a66');
   path('M305 88H317M311 82V94', null, mint, 2.6);
-  centered(135, 127, 'Best', 13, pale);
+  label(24, 129, 'Score', 14, pale);
+  label(190, 129, 'Best', 14, pale);
+  box(175,114,1,19,0,'3c627b');
   button(16, 146, 96, 45, 'Cities');
   button(120, 146, 96, 45, 'Restart');
   button(228, 146, 108, 45, 'Resume', true);
@@ -319,6 +327,13 @@ module.exports = async function menus({ start, add, box, centered, label, button
   button(16, 165, 153, 46, 'Cities');
   button(183, 165, 153, 46, 'Try again', true);
   await bake('endPanel', 352, 230);
+
+  // Replace only the headline for a personal best.
+  start(203, 31);
+  box(0,0,203,31,8,'113d4a');
+  path('M18 5L21 11L28 12L23 17L24 24L18 21L12 24L13 17L8 12L15 11Z','ffd052');
+  label(36,23,'New best score!',20,mint,750);
+  await bake('personalBest',203,31);
 
   start(112, 96);
   for (const [i, color] of ['ffa56e', 'd1edff', 'ffd052'].entries()) {

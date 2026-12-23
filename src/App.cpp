@@ -1,4 +1,5 @@
 #include "App.h"
+#include "Version.h"
 #include "testing/Driver.h"
 #include "asm/Turn.h"
 #include "asm/Orbit.h"
@@ -27,6 +28,7 @@ Screen view{};
 TouchFilter finger;
 Mode painted=Mode::Title;
 City paintedCity=City::Midtown;
+uint8_t paintedPage=0;
 int highlight = -1;
 uint32_t clearAt = 0;
 uint8_t activeLevel = 1;
@@ -41,7 +43,8 @@ Screen state{};
 void finishRound() {
     if (state.mode!=Mode::Running || !state.frame.over) return;
     state.mode=Mode::Finished;
-    if (state.frame.score>state.best())
+    state.newBest=state.frame.score>state.best();
+    if (state.newBest)
         state.records[int(state.city)]=state.frame.score;
 }
 
@@ -50,21 +53,55 @@ void restart() {
     state.mode = Mode::Ready;
     state.intro.enabled=false;
     state.taps = 0;
+    state.newBest=false;
     game.snapshot(state.frame);
+}
+
+// Only the simulation task owns navigation. The first city selection has
+// already prepared the map, but traffic waits for the first real light tap.
+Mode guideReturn;
+void openGuide(Mode destination) {
+    state.intro.enabled=false;
+    state.guidePage=0;
+    state.guideFlipped=false;
+    guideReturn=destination;
+    state.mode=Mode::Guide;
+}
+
+void guideTap(Point p) {
+    if (p.x<0 || p.y<0 || p.x>=480 || p.y>=272) return;
+    const bool skip=p.x>=380 && p.y<58;
+    const bool next=p.x>=344 && p.y>=210;
+    if (skip || (next && state.guidePage==2)) {
+        state.guideSeen=true;
+        state.mode=guideReturn;
+    } else if (next) {
+        ++state.guidePage;
+    } else if (p.y>=210 && p.x<132 && state.guidePage) {
+        --state.guidePage;
+    } else if (!state.guidePage && p.x>=12 && p.y>=58 && p.y<208 &&
+               (p.x<198 || (p.x<380 && p.y<94))) {
+        state.guideFlipped=!state.guideFlipped;
+    }
 }
 
 void handle(const Command& input) {
     if (!input.applies(state)) return;
     const Point p=input.point;
-    if (state.mode==Mode::Title) {
+    if (state.mode==Mode::Guide) {
+        guideTap(p);
+    } else if (state.mode==Mode::Title) {
         if (p.y>=5 && p.y<63 && p.x>=370 && p.x<480) {
             state.intro.enabled=false;
             state.mode=Mode::About;
         } else if (p.y>=5 && p.y<63 && p.x>=275 && p.x<370) {
             state.intro.toggle(micros());
+        } else if (p.y>=5 && p.y<63 && p.x>=199 && p.x<275) {
+            openGuide(Mode::Title);
         } else if (p.y>=68 && p.y<264 && p.x>=12 && p.x<468) {
             state.city=City((p.x-12)/152);
             restart();
+            if (!state.guideSeen) openGuide(Mode::Ready);
         }
     } else if (state.mode==Mode::About) {
         if (p.x>=0 && p.x<110 && p.y>=0 && p.y<58) state.mode=Mode::Title;
@@ -74,7 +111,9 @@ void handle(const Command& input) {
             else restart();
         }
     } else if (state.mode==Mode::Paused) {
-        if (input.volumeDelta) {
+        if (!input.volumeDelta && p.x>=298 && p.x<408 && p.y>=37 && p.y<88) {
+            openGuide(Mode::Paused);
+        } else if (input.volumeDelta) {
             const int next=int(state.volume)+input.volumeDelta;
             state.volume=next<0 ? 0 : next>Board::MaxVolume ? Board::MaxVolume : next;
         } else if (VolumeBar::inRow(p) && p.x>=74 && p.x<406) {
@@ -110,8 +149,10 @@ void check(const char* name, bool pass) {
 }
 void inject(bool down,int x,int y) {
     Command input;
-    if (synthetic.sample(down,{int16_t(x),int16_t(y)},state.mode,state.city,input))
+    if (synthetic.sample(down,{int16_t(x),int16_t(y)},state.mode,state.city,input)) {
+        input.guidePage=state.guidePage;
         handle(input);
+    }
 }
 void click(int x,int y) { inject(true,x,y); inject(false,x,y); }
 // Accelerated rounds use the live press filter and handler. Keep their frames
@@ -142,7 +183,9 @@ Result drive(Policy policy) {
         if (!(t%64)) vTaskDelay(2);
     }
     const auto& f=state.frame;
+    const int previous=state.best();
     finishRound();
+    state.healthy &= state.newBest==(f.score>previous);
     Serial.printf("DRIVE city=%d policy=%d ticks=%u trips=%u score=%d taps=%u peak=%u max_us=%u calls=%u rescues=%u detours=%u\n",
                   int(state.city),int(policy),f.tick,f.trips,f.score,state.taps,peak,maxStep,
                   f.response.calls,f.response.rescues,f.response.diversions);
@@ -245,7 +288,7 @@ void playTo(City city,uint32_t target) {
     state.healthy &= state.frame.tick==target;
 }
 
-constexpr int MenuSteps=36;
+constexpr int MenuSteps=72;
 int savedCards[CityCount];
 void replay(int i) {
     if (i==-MenuSteps) {
@@ -255,7 +298,9 @@ void replay(int i) {
         ++run;
         cases=failed=0;
         state.city=City::Midtown;
-        Serial.printf("BEGIN build=records-1 suite=13 run=%u seed=%u\n",run,Seed);
+        // Synthetic rounds do not read or write preferences.
+        state.guideSeen=true;
+        Serial.printf("BEGIN build=" TJ_VERSION " suite=14 run=%u seed=%u\n",run,Seed);
         restart();
         state.volume=0;
         state.healthy=true;
@@ -306,6 +351,53 @@ void replay(int i) {
         check("card-records",consistent);
         Serial.printf("RECORDS midtown=%d montreal=%d paris=%d\n",
                       state.records[0],state.records[1],state.records[2]);
+        state.guideSeen=false;
+        click(395,140);
+        check("guide-first",state.mode==Mode::Guide && !state.guidePage &&
+              !state.guideSeen && !state.frame.tick && state.city==City::Paris);
+    }
+    if (i==-65) {
+        inject(true,106,130);
+        inject(true,400,234);
+        inject(false,400,234);
+        check("guide-practice",!state.guidePage && state.guideFlipped &&
+              !state.frame.tick && state.taps==0);
+    }
+    if (i==-59) {
+        click(400,234);
+        Command late{{400,234},Mode::Guide,state.city};
+        handle(late); // A queued press from page zero cannot skip page one.
+        check("guide-next",state.guidePage==1 && !state.guideSeen);
+    }
+    if (i==-52) {
+        click(55,235);
+        check("guide-back",state.guidePage==0 && state.guideFlipped);
+        click(400,234);
+        click(400,234);
+    }
+    if (i==-44) {
+        click(405,230);
+        check("guide-done",state.mode==Mode::Ready && state.city==City::Paris &&
+              state.guideSeen && !state.frame.tick && !state.taps);
+        click(457,19);
+        click(122,194);
+        click(249,140);
+        check("guide-once",state.mode==Mode::Ready && state.city==City::Montreal);
+        click(457,19);
+        click(122,194);
+        click(240,32);
+        check("guide-help",state.mode==Mode::Guide && !state.guidePage && !state.guideFlipped);
+    }
+    if (i==-36) {
+        click(426,28);
+        bool back=state.mode==Mode::Title;
+        state.guideSeen=false;
+        click(240,140);
+        click(426,28);
+        check("guide-skip",back && state.guideSeen && state.mode==Mode::Ready &&
+              state.city==City::Montreal && !state.frame.tick);
+        click(457,19);
+        click(122,194);
         click(321,32);
     }
     if (i==-28) {
@@ -353,6 +445,10 @@ void replay(int i) {
     if(i==85) {savedTick=state.frame.tick;click(457,21);}
     if (i==90) {
         check("paused",state.mode==Mode::Paused && state.frame.tick==savedTick);
+        click(365,61);
+        const bool opened=state.mode==Mode::Guide;
+        click(420,32);
+        check("guide-paused",opened && state.mode==Mode::Paused && state.frame.tick==savedTick);
         click(250,119); // A tap must not jump to the middle.
         click(164,119); // Lower limit.
         bool ok=state.volume==0;
@@ -503,7 +599,7 @@ void replay(int i) {
         click(224,190);
         check("weather-retry",state.mode==Mode::Ready && !state.frame.tick &&
               !Weather::at(state.frame.tick).lightKey() && game.valid());
-        Serial.printf("END build=records-1 run=%u expected=82 cases=%d passed=%d failed=%d\n",
+        Serial.printf("END build=" TJ_VERSION " run=%u expected=91 cases=%d passed=%d failed=%d\n",
                       run,cases,cases-failed,failed);
     }
 }
@@ -546,9 +642,10 @@ void pollTouch() {
     const bool down=Board::touch(p.x,p.y);
     Command input;
     if (!finger.sample(down,p,painted,paintedCity,input)) return;
+    input.guidePage=paintedPage;
     if (xQueueSend(commands,&input,0)!=pdTRUE) return;
     if (input.volumeDelta) return;
-    if(view.mode==Mode::Running || view.mode==Mode::Ready) {
+    if(painted==Mode::Running || painted==Mode::Ready) {
         highlight=junction(p,paintedCity);
         clearAt=millis()+115;
     }
@@ -560,9 +657,16 @@ void updateView() {
     const uint32_t taps=view.taps;
     const int countdown=view.frame.countdown;
     const Mode old=view.mode;
+    const uint8_t page=view.guidePage;
+    const bool flipped=view.guideFlipped;
+#if !TJ_TEST
+    const bool hadGuide=view.guideSeen;
+#endif
     const auto previous=view.frame.response;
     if(xQueueReceive(snapshots,&view,0)!=pdTRUE) return;
 #if !TJ_TEST
+    if (view.guideSeen && !hadGuide && !settings.putBool("guide",true))
+        Serial.println("[guide] unable to save preference");
     // Preview the drag at a comfortable cadence. Keep intermediate levels
     // in RAM and save the last value once the finger has lifted.
     const uint32_t now=millis();
@@ -600,7 +704,9 @@ void updateView() {
         if(view.best()>settings.getInt(key,0)) settings.putInt(key,view.best());
 #endif
     }
-    else if ((old==Mode::Title && view.mode!=Mode::Title) ||
+    else if ((view.mode==Mode::Guide && (old!=Mode::Guide || page!=view.guidePage ||
+              flipped!=view.guideFlipped)) || (old==Mode::Guide && view.mode!=Mode::Guide) ||
+             (old==Mode::Title && view.mode!=Mode::Title) ||
              (old==Mode::About && view.mode==Mode::Title)) Board::cue(1);
     else if(!countdown && view.frame.countdown>0) Board::cue(2);
     else if(view.taps>taps) Board::cue(1);
@@ -613,7 +719,7 @@ void startTrafficJam() {
     // brief waits for USB to drain bursts of adjacent CASE records.
     Serial.setTxTimeoutMs(TJ_TEST ? 2 : 0);
     delay(250);
-    Serial.printf("Traffic Jam | Records 1 | test=%d\n",TJ_TEST);
+    Serial.printf("Traffic Jam | v" TJ_VERSION " | test=%d\n",TJ_TEST);
     if (!Board::begin() || !Renderer::begin()) return;
     snapshots=xQueueCreate(1,sizeof(Screen));
     commands=xQueueCreate(16,sizeof(Command));
@@ -624,6 +730,7 @@ void startTrafficJam() {
 #else
     if(settings.begin("traffic-jam",false)) {
         savedLevel=settings.getUChar("volume",1);
+        state.guideSeen=settings.getBool("guide",false);
         for (int i=0;i<CityCount;++i) state.records[i]=settings.getInt(district(City(i)).bestKey,0);
     }
     if(savedLevel>Board::MaxVolume) savedLevel=1;
@@ -631,6 +738,7 @@ void startTrafficJam() {
 #endif
     Board::volume(activeLevel);
     state.volume=activeLevel;
+    Serial.printf("[guide] first city=%s\n",state.guideSeen ? "ready" : "tutorial");
     Serial.printf("[audio] volume=%u/%u\n",unsigned(activeLevel),unsigned(Board::MaxVolume));
     state.healthy=true;
     restart();
@@ -665,6 +773,7 @@ void updateTrafficJam() {
     send+=Board::present(image,dirty.full ? nullptr : dirty.rows);
     painted=view.mode;
     paintedCity=view.city;
+    paintedPage=view.guidePage;
     draw+=drawn-t;
     submit+=micros()-drawn;
     ++frames;
@@ -676,7 +785,7 @@ void updateTrafficJam() {
         char reportLine[352];
         int len=snprintf(reportLine,sizeof(reportLine),"%s test=%d mode=%d tick=%u cars=%d waiting=%u pending=%u flow=%d trips=%u taps=%u %s=%u %s=%u "
                       "unit=%u block=%d calls=%u rescues=%u sky=%d rain=%u fps=%u.%u sim_us=%u draw_us=%u submit_us=%u lcd_us=%u heap=%u psram=%u\n",
-            view.mode==Mode::Title ? "TITLE" : view.mode==Mode::About ? "ABOUT" :
+            view.mode==Mode::Guide ? "GUIDE" : view.mode==Mode::Title ? "TITLE" : view.mode==Mode::About ? "ABOUT" :
             view.city==City::Midtown ? "MIDTOWN" :
             view.city==City::Paris ? "PARIS" : "MONTREAL",
             TJ_TEST,int(view.mode),view.frame.tick,view.frame.count,view.frame.waiting,view.frame.pending,view.frame.flow,

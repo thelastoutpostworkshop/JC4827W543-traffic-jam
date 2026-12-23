@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const sharp = require('sharp');
 const QRCode = require('qrcode');
 
+const version = fs.readFileSync('src/Version.h','utf8').match(/#define TJ_VERSION "([\d.]+)"/)[1];
 const width = 480, height = 272;
 const destination = 'https://thelastoutpostworkshop.github.io/makertools/';
 
@@ -33,12 +34,8 @@ rect(15,10,82,37,18.5,mint);
 add('<path d="M40 22L33 28.5L40 35M33 28.5H46" fill="none" stroke="#10273f" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/>');
 label(52,34,'Back',16,700,'#10273f');
 label(240,38,'About Traffic <tspan fill="#65f6c7">Jam</tspan>',26,750,'white','middle');
-rect(400,14,63,29,14.5,'#041427','#587a92');
-for (const [i,color] of ['#ff4c40','#ffb816','#00f392'].entries()) {
-  dot(413.5+18*i,28.5,8.4,color,0.15);
-  dot(413.5+18*i,28.5,6.2,color);
-  dot(412+18*i,27,2,'white',0.54);
-}
+rect(387,13,77,31,15.5,'#0a223a','#497387');
+label(425.5,34,'v'+version,15,700,mint,'middle');
 
 add('<g clip-path="url(#photo)">');
 rect(16,61,120,120,0,'url(#sky)');

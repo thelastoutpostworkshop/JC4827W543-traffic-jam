@@ -2,7 +2,7 @@
 #include "Game.h"
 #include "Intro.h"
 
-enum class Mode : uint8_t { Ready, Running, Paused, Finished, Title, About };
+enum class Mode : uint8_t { Ready, Running, Paused, Finished, Title, About, Guide };
 inline int rating(int score, City city=City::Midtown) {
     const auto& map=district(city);
     return score>=map.gold ? 2 : score>=map.silver ? 1 : 0;
@@ -17,6 +17,8 @@ struct Screen {
     int records[CityCount]{};
     int best() const { return records[int(city)]; }
     Intro intro;
+    uint8_t guidePage=0;
+    bool guideFlipped=false, guideSeen=false, newBest=false;
 };
 struct Point { int16_t x, y; };
 
@@ -34,7 +36,9 @@ struct Command {
     Mode visible;
     City city;
     int8_t volumeDelta=0;
+    uint8_t guidePage=0;
     bool applies(const Screen& current) const {
+        if (visible==Mode::Guide && guidePage!=current.guidePage) return false;
         return city==current.city && (visible==current.mode ||
             (visible==Mode::Ready && current.mode==Mode::Running));
     }

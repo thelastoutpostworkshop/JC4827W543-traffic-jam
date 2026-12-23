@@ -1,6 +1,8 @@
 #include "Renderer.h"
 #include "Atmosphere.h"
 #include "About.h"
+#include "Guide.h"
+#include "../asm/Blend.h"
 #include "CityIntro.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
@@ -10,6 +12,7 @@ namespace {
 #include "Art.h"
 constexpr int Width = 480, Height = 272;
 uint16_t *image = nullptr, *map = nullptr;
+alignas(4) uint16_t shade[Width];
 struct Marker {
     int16_t x, y;
     uint16_t id;
@@ -265,6 +268,7 @@ bool begin() {
     image = static_cast<uint16_t*>(heap_caps_malloc(sizeof(city),MALLOC_CAP_SPIRAM));
     map = static_cast<uint16_t*>(heap_caps_malloc(sizeof(city),MALLOC_CAP_SPIRAM));
     if (!map || !image || !Atmosphere::begin()) return false;
+    for (auto& pixel:shade) pixel=0x0064; // navy tint behind modal panels
     Atmosphere::load(City::Midtown,city,map);
     return true;
 }
@@ -289,11 +293,24 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     static uint32_t oldTrips=0, oldSeconds=0;
     changed = {};
     changed.full = lastMode != int(s.mode);
-    if (s.mode==Mode::Title || s.mode==Mode::About) {
+    if (s.mode==Mode::Title || s.mode==Mode::About || s.mode==Mode::Guide) {
         static bool wasPlaying=false;
         lastMode=int(s.mode);
         restoreAll=true;
         oldCount=0;
+        if (s.mode==Mode::Guide) {
+            static uint8_t page=0;
+            static bool flipped=false;
+            wasPlaying=false;
+            // A complete transfer gates input on the newly visible page.
+            if (changed.full || page!=s.guidePage || flipped!=s.guideFlipped) {
+                page=s.guidePage;
+                flipped=s.guideFlipped;
+                Guide::draw(image,page,flipped);
+                changed.full=true;
+            }
+            return image;
+        }
         if (s.mode==Mode::About) {
             if (changed.full) About::draw(image);
             wasPlaying=false;
@@ -505,11 +522,19 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
             number(bx[i],by[i]-9,f.hidden[i]);
         }
     }
+    if (s.mode==Mode::Paused || s.mode==Mode::Finished) {
+        // Lower contrast behind the panel. Each pass starts with a clean map.
+        for (int y=0;y<Height;++y) {
+            auto* row=image+y*Width;
+            tj_blend565(row,row,shade,Width,17);
+        }
+    }
     if (s.mode==Mode::Ready) {
         blit(127,radial ? 223 : 169,226,32,hint,226);
     } else if (s.mode==Mode::Paused) {
         blit(64,31,352,210,pausePanel,352);
-        number(268,144,s.best(),true);
+        number(184,145,f.score,true);
+        number(344,145,s.best(),true);
         number(VolumeBar::Number,110,s.volume,true);
         for (int i=0;i<s.volume;++i) {
             const int x=VolumeBar::Left+VolumeBar::Step*i+1;
@@ -527,6 +552,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         }
     } else if (s.mode==Mode::Finished) {
         blit(64,21,352,230,endPanel,352);
+        if (s.newBest) blit(79,30,203,31,personalBest,203);
         blit(283,29,112,32,ratingBadges+rating(f.score,s.city)*112*32,112);
         number(131,87,int(f.trips),true);
         number(240,87,f.score,true);

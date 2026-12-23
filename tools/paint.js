@@ -544,6 +544,8 @@ function button(x, y, w, h, t, primary = false) {
   svg = background;
   await bake('city', 480, 272);
   await require('./montreal')({start,add,box,bake,hud,shadow,tree,ln,cir,el,path,g,end,grad});
+  await require('./paris')({start,add,box,bake,hud,shadow,tree,ln,cir,el,path,g,end,grad});
+  await require('./paris-signals')({start,add,bake,g,end,path,cir,ln});
   const headings = 32;
   start(18, 44);
   boat(9, 14, 0, 0.91);

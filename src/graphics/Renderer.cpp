@@ -135,7 +135,7 @@ void restore(int x, int y) {
 } // namespace
 
 bool begin() {
-    static_assert(sizeof(city)==sizeof(montreal) && sizeof(city)==sizeof(titleScreen));
+    static_assert(sizeof(city)==sizeof(paris) && sizeof(city)==sizeof(montreal) && sizeof(city)==sizeof(titleScreen));
     static_assert(sizeof(city)==Width*Height*sizeof(uint16_t));
     static_assert(sizeof(cars)==160*640*sizeof(uint16_t));
     static_assert(sizeof(responders)==60*640*sizeof(uint16_t));
@@ -172,10 +172,14 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         if (changed.full) tj_copy(image,titleScreen,Width*Height);
         return image;
     }
+    const bool radial=s.city==City::Paris;
     static City loaded=City::Midtown;
     if (s.city!=loaded) {
         loaded=s.city;
-        tj_copy(map,loaded==City::Montreal ? montreal : city,Width*Height);
+        tj_copy(map,radial ? paris : loaded==City::Montreal ? montreal : city,Width*Height);
+        oldBlock=lastHighlight=-1;
+        memset(guides,0,sizeof(guides));
+        memset(oldQueues,0,sizeof(oldQueues));
         restoreAll=changed.full=true;
         oldCount=0;
         last.tick=0;
@@ -204,35 +208,41 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         // Avoid a full PSRAM restore on every tap and every warning frame.
         if (eraseWarning) blit(140,170,200,32,map+170*Width+140,Width,false);
         if (lastHighlight>=0) {
-            const int x=77+141*(lastHighlight%3)-9, y=66+84*(lastHighlight/3)-16;
+            const auto p=junctionCenter(lastHighlight,s.city);
+            const int x=p.x-9, y=p.y-16;
             blit(x,y,19,33,map+y*Width+x,Width,false);
         }
     }
     // Erase only the previous marker footprints before restoring signals.
-    if (oldBlock>=0 && site!=oldBlock) {
-        const int x=129+141*(oldBlock%2), y=53+84*(oldBlock/2);
-        blit(x,y,38,26,map+y*Width+x,Width,false);
-        mark(x,y,38,26);
-    }
-    if (site>=0) {
-        const int x=129+141*(site%2), y=53+84*(site/2);
-        blit(x,y,38,26,incident,38);
-        if (site!=oldBlock) mark(x,y,38,26);
-    }
+    auto siteMarker=[&](int block,bool erase) {
+        const int w=radial ? 20 : 38,h=radial ? 16 : 26;
+        const int x=radial ? (block<3 ? 43 : 417) : 129+141*(block%2);
+        const int y=radial ? max(38,142+103*(block%3-1)+(block<3 ? 6 : -6)) : 53+84*(block/2);
+        if (erase) blit(x,y,w,h,map+y*Width+x,Width,false);
+        else blit(x,y,w,h,radial ? parisCrash : incident,w);
+        if (site!=oldBlock) mark(x,y,w,h);
+    };
+    if (oldBlock>=0 && site!=oldBlock) siteMarker(oldBlock,true);
+    if (site>=0) siteMarker(site,false);
     oldBlock=site;
     uint8_t nextGuide[9]={};
     for (int i=0;i<call.remaining;++i)
         nextGuide[call.lights[i]]=1+call.directions[i]+(!i && (f.tick/6)%2 ? 4 : 0);
-    for (int j=0;j<9;++j) {
-        const int x=53+141*(j%3), y=42+84*(j/3);
+    for (int j=0;j<lightCount(s.city);++j) {
+        const auto p=junctionCenter(j,s.city);
+        const int x=p.x-24,y=p.y-24;
         if (guides[j]!=nextGuide[j]) mark(x,y,48,48);
         if (guides[j]) blit(x,y,48,48,map+y*Width+x,Width,false);
         guides[j]=nextGuide[j];
     }
     // Badges sit beside entrances, off the roadway. Clear their previous
     // footprints before composing cars in case a queue has drained.
-    constexpr int bx[12] = {14,14,14,52,193,334,465,465,465,102,243,384};
-    constexpr int by[12] = {88,172,256,46,46,46,44,128,212,260,260,260};
+    constexpr int gridX[12] = {14,14,14,52,193,334,465,465,465,102,243,384};
+    constexpr int gridY[12] = {88,172,256,46,46,46,44,128,212,260,260,260};
+    constexpr int parisX[12]={14,14,14,465,465,465,80,134,345,400,14,465};
+    constexpr int parisY[12]={70,172,229,70,128,229,51,261,51,261,51,51};
+    const int* bx=radial ? parisX : gridX;
+    const int* by=radial ? parisY : gridY;
     for (int i=0; i<12; ++i) {
         const int x=bx[i]-13, y=by[i]-10;
         if (oldQueues[i]) blit(x,y,26,20,map+y*Width+x,Width,false);
@@ -240,18 +250,22 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         oldQueues[i]=f.hidden[i];
     }
     // Restore water after removing old badges so a draining queue cannot erase the wake.
-    water(f.tick,changed.full,s.city);
+    if (!radial) water(f.tick,changed.full,s.city);
     restoreAll = s.mode!=Mode::Running;
-    for (int j=0; j<9; ++j) {
-        int cx=77+141*(j%3), cy=66+84*(j/3);
+    for (int j=0; j<lightCount(s.city); ++j) {
+        const auto p=junctionCenter(j,s.city);
+        const int cx=p.x,cy=p.y;
+        const bool diagonal=radial && j%3!=1;
+        const int slope=j==2 || j==3;
+        const auto* sheet=diagonal ? parisSignals+slope*150*30 : signals;
         if(lamps[j]!=f.signals[j] || j==highlight || j==lastHighlight)
             mark(cx-16,cy-16,32,33);
         lamps[j]=f.signals[j];
         blit(cx-15,cy-15,30,30,map+(cy-15)*Width+cx-15,Width,false);
-        blit(cx-15,cy-15,30,30,signals+30*f.signals[j],150);
+        blit(cx-15,cy-15,30,30,sheet+30*f.signals[j],150);
         if (guides[j]) {
-            const int tile=guides[j]-1;
-            blit(cx-24,cy-24,48,48,guideMarks+48*(tile%4)+192*48*(tile/4),192);
+            const int tile=guides[j]-1+(diagonal ? slope : 0);
+            blit(cx-24,cy-24,48,48,(diagonal ? parisGuides : guideMarks)+48*(tile%4)+192*48*(tile/4),192);
         }
         if (j==highlight) {
             for (int x=-9;x<=9;++x)
@@ -316,7 +330,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         }
     }
     if (s.mode==Mode::Ready) {
-        blit(127,169,226,32,hint,226);
+        blit(127,radial ? 223 : 169,226,32,hint,226);
     } else if (s.mode==Mode::Paused) {
         blit(64,31,352,210,pausePanel,352);
         number(268,144,s.best,true);

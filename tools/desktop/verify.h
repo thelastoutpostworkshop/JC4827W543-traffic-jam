@@ -43,32 +43,34 @@ int main(int argc,char** argv) {
     s.stamp=100000;
     s.mode=Mode::Title;
     draw(s,"title.bin");
-    for (int city=0;city<2;++city) {
+    for (int city=0;city<CityCount;++city) {
         s.city=City(city);
         s.best=0;
         s.volume=2;
-        Game g;
+        Session g;
+        const bool paris=s.city==City::Paris;
         g.reset(4827543,s.city);
         Driver driver;
         s.mode=Mode::Ready;
         g.snapshot(s.frame);
-        draw(s,city?"mtl-ready.bin":"ready.bin");
+        draw(s,paris?"paris-ready.bin":city?"mtl-ready.bin":"ready.bin");
         s.mode=Mode::Running;
         unsigned shown=0;
         bool arrived=false, expired=false;
         for (int i=0;i<7200;++i) {
-            const int j=driver.choose(Policy::Adaptive,s.frame);
+            const int j=driver.choose(Policy::Adaptive,s.frame,s.city);
             if (j>=0) g.tap(j);
             g.step();
             g.snapshot(s.frame);
             s.stamp+=50000;
             if (i<240 || i%10==0 || s.frame.over) {
                 const char* image=nullptr;
-                if (i==800) image=city?"mtl-mid.bin":"mid.bin";
-                if (i==3050) image=city?"mtl-rush.bin":"rush.bin";
+                if (i==800) image=paris?"paris-mid.bin":city?"mtl-mid.bin":"mid.bin";
+                if (i==3050) image=paris?"paris-rush.bin":city?"mtl-rush.bin":"rush.bin";
                 const auto& r=s.frame.response;
                 if (r.kind && !(shown&(1u<<r.kind)) && r.seconds<=26) {
-                    image=city ? (r.kind==1?"port1.bin":r.kind==2?"port2.bin":"port3.bin")
+                    image=paris ? (r.kind==1?"paris1.bin":r.kind==2?"paris2.bin":"paris3.bin")
+                         : city ? (r.kind==1?"port1.bin":r.kind==2?"port2.bin":"port3.bin")
                                : (r.kind==1?"unit1.bin":r.kind==2?"unit2.bin":"unit3.bin");
                     shown|=1u<<r.kind;
                 }
@@ -92,7 +94,7 @@ int main(int argc,char** argv) {
         if (!s.frame.over || !shown) ++errors;
         s.best=s.frame.score;
         s.mode=Mode::Finished;
-        draw(s,city?"mtl-end.bin":"end.bin");
+        draw(s,paris?"paris-end.bin":city?"mtl-end.bin":"end.bin");
         s.mode=Mode::Title;
         draw(s);
     }

@@ -1,6 +1,8 @@
 #include "App.h"
 #include "testing/Driver.h"
 #include "asm/Turn.h"
+#include "asm/Orbit.h"
+#include "engine/Session.h"
 #include "engine/Controls.h"
 #include "graphics/Renderer.h"
 #include "hardware/Board.h"
@@ -29,9 +31,9 @@ uint32_t volumeChanged = 0, lastPreview = 0;
 #endif
 
 // This state is private to the simulation task after initialization.
-Game game;
+Session game;
 Screen state{};
-int records[2]{};
+int records[CityCount]{};
 void finishRound() {
     if (state.mode!=Mode::Running || !state.frame.over) return;
     state.mode=Mode::Finished;
@@ -52,7 +54,7 @@ void handle(const Command& input) {
     const Point p=input.point;
     if (state.mode==Mode::Title) {
         if (p.y>=68 && p.y<264 && p.x>=12 && p.x<468) {
-            state.city=p.x<240 ? City::Midtown : City::Montreal;
+            state.city=City((p.x-12)/152);
             restart();
         }
     } else if (state.mode==Mode::Finished) {
@@ -76,7 +78,7 @@ void handle(const Command& input) {
     } else if (p.y < 43 && p.x >= 433) {
         state.mode = Mode::Paused;
     } else {
-        const int j = junction(p);
+        const int j = junction(p,state.city);
         if (j >= 0 && game.tap(j)) {
             ++state.taps;
             state.mode = Mode::Running;
@@ -109,9 +111,9 @@ Result drive(Policy policy) {
     Driver driver;
     uint32_t peak=0, maxStep=0;
     for (int t=0;t<7200 && !state.frame.over;++t) {
-        const int j=driver.choose(policy,state.frame);
+        const int j=driver.choose(policy,state.frame,state.city);
         if (j>=0) {
-            const Point p=junctionCenter(j);
+            const Point p=junctionCenter(j,state.city);
             click(p.x,p.y);
         }
         if (state.mode!=Mode::Running) { state.healthy=false; break; }
@@ -151,7 +153,7 @@ void strategies() {
           smart.diversions==replay.diversions);
     const int midtownBest=state.best;
     click(125,211);
-    click(350,120);
+    click(240,120);
     check("mtl-selected",state.city==City::Montreal && state.mode==Mode::Ready &&
           state.frame.count==13 && state.frame.signals[5]==0);
     const auto mtlIdle=drive(Policy::Idle);
@@ -178,6 +180,30 @@ void strategies() {
     click(126,100);
     check("mtl-best",record>=mtl.score && state.city==City::Midtown &&
           state.best==midtownBest && state.mode==Mode::Ready);
+    click(455,20);
+    click(120,194);
+    click(396,120);
+    check("paris-selected",state.city==City::Paris && state.mode==Mode::Ready &&
+          state.frame.count==12 && !state.frame.tick && state.frame.signals[6]==4);
+    const auto idleParis=drive(Policy::Idle);
+    const auto mainParis=drive(Policy::Arterial);
+    const auto rotateParis=drive(Policy::Rotation);
+    const auto paris=drive(Policy::Adaptive);
+    check("paris-drive",state.healthy && state.mode==Mode::Finished &&
+          paris.trips>idleParis.trips && rotateParis.score>mainParis.score &&
+          paris.score>mainParis.score && state.frame.rightTurns>60);
+    const int parisBest=state.best;
+    const auto repeatParis=drive(Policy::Adaptive);
+    check("paris-calls",paris.calls>=3 && paris.rescues && paris.diversions &&
+          paris.rescues==repeatParis.rescues && paris.calls==repeatParis.calls &&
+          paris.diversions==repeatParis.diversions);
+    check("paris-repeat",paris.ticks==repeatParis.ticks && paris.score==repeatParis.score &&
+          paris.trips==repeatParis.trips);
+    click(337,201);
+    check("paris-best",state.mode==Mode::Ready && state.city==City::Paris &&
+          state.best==parisBest && parisBest>=paris.score &&
+          records[0]==midtownBest && records[1]==record);
+    state.city=City::Midtown;
     const size_t after=ESP.getFreeHeap();
     Serial.printf("STRESS before=%u after=%u min=%u stack=%u\n",unsigned(before),
                   unsigned(after),ESP.getMinFreeHeap(),unsigned(uxTaskGetStackHighWaterMark(nullptr)));
@@ -189,7 +215,7 @@ void replay(int i) {
         ++run;
         cases=failed=0;
         state.city=City::Midtown;
-        Serial.printf("BEGIN build=response-2 suite=9 run=%u seed=%u\n",run,Seed);
+        Serial.printf("BEGIN build=paris-1 suite=10 run=%u seed=%u\n",run,Seed);
         restart();
         state.volume=0;
         state.healthy=true;
@@ -201,6 +227,8 @@ void replay(int i) {
         check("response",responseTest());
         check("cycles",tj_bench());
         check("turn-kernel",turnSelfTest());
+        check("orbit",orbitTest());
+        check("paris-routes",parisTest());
         check("routes",routesSelfTest());
         check("detour",detourTest());
         check("traffic",trafficSelfTest());
@@ -215,7 +243,8 @@ void replay(int i) {
         click(100,116);
         check("choose",state.mode==Mode::Ready && !state.frame.tick);
         check("medals",rating(0)==0 && rating(7999)==0 && rating(8000)==1 && rating(18000)==2 &&
-              rating(5000,City::Montreal)==1 && rating(10000,City::Montreal)==2);
+              rating(5000,City::Montreal)==1 && rating(10000,City::Montreal)==2 &&
+              rating(11999,City::Paris)==0 && rating(12000,City::Paris)==1 && rating(24000,City::Paris)==2);
         check("mapping",junction({53,42})==0 && junction({52,42})==-1 &&
               junction({101,66})==-1 && junction({455,110})==-1);
     }
@@ -287,7 +316,7 @@ void replay(int i) {
         click(126,201);
     }
     if (i==208) {
-        click(350,120);
+        click(240,120);
         check("live-city",state.city==City::Montreal && state.mode==Mode::Ready);
     }
     if (i==218) click(359,150);
@@ -329,7 +358,34 @@ void replay(int i) {
         click(224,190);
         check("dispatch-reset",state.mode==Mode::Ready && !state.frame.response.calls &&
               !state.frame.response.kind && state.frame.response.block<0 && !state.frame.tick);
-        Serial.printf("END build=response-2 run=%u expected=52 cases=%d passed=%d failed=%d\n",
+        click(457,21);
+        click(122,194);
+    }
+    if (i==385) click(393,121);
+    if (i==393) {
+        click(240,150);
+        check("paris-island",state.mode==Mode::Ready && state.city==City::Paris && !state.taps);
+    }
+    if (i>=396 && i<=431 && (i-396)%7==0) {
+        const auto p=junctionCenter((i-396)/7,City::Paris);
+        click(p.x,p.y);
+    }
+    if (i==442) {
+        check("paris-lights",state.taps==6 && state.healthy && state.frame.tick==46 &&
+              state.mode==Mode::Running && game.valid());
+        while (state.frame.tick<400 && !state.frame.over && !state.frame.response.kind) {
+            game.step();
+            game.snapshot(state.frame);
+            state.healthy &= game.valid();
+        }
+        const auto& r=state.frame.response;
+        check("paris-dispatch",r.kind==1 && r.remaining==2 && r.block>=0 &&
+              r.seconds==30 && state.healthy && state.frame.rightTurns>=2);
+    }
+    if (i==487) {
+        check("paris-live",state.healthy && game.valid() && state.frame.response.kind==1 &&
+              state.frame.response.seconds==28 && state.frame.leftTurns>2);
+        Serial.printf("END build=paris-1 run=%u expected=63 cases=%d passed=%d failed=%d\n",
                       run,cases,cases-failed,failed);
     }
 }
@@ -340,8 +396,8 @@ void simulate(void*) {
     uint32_t phase=0;
     for (;;) {
 #if TJ_TEST
-        replay(phase++%385);
-        if (phase%385==1 || phase%385==296) wake=xTaskGetTickCount(); // exclude fast-forward self-tests
+        replay(phase++%495);
+        if (phase%495==1 || phase%495==296 || phase%495==443) wake=xTaskGetTickCount(); // exclude fast-forward self-tests
 #else
         Command input;
         while (xQueueReceive(commands,&input,0)==pdTRUE)
@@ -370,10 +426,10 @@ void pollTouch() {
     if (xQueueSend(commands,&input,0)!=pdTRUE) return;
     if (input.volumeDelta) return;
     if(view.mode==Mode::Running || view.mode==Mode::Ready) {
-        highlight=junction(p);
+        highlight=junction(p,paintedCity);
         clearAt=millis()+115;
     }
-    Serial.printf("TAP x=%d y=%d junction=%d tick=%u\n",p.x,p.y,junction(p),view.frame.tick);
+    Serial.printf("TAP x=%d y=%d junction=%d tick=%u\n",p.x,p.y,junction(p,paintedCity),view.frame.tick);
 #endif
 }
 
@@ -449,7 +505,7 @@ void startTrafficJam() {
     // Drop diagnostics under backpressure instead of stalling either core.
     Serial.setTxTimeoutMs(0);
     delay(250);
-    Serial.printf("Traffic Jam | Response 2 | test=%d\n",TJ_TEST);
+    Serial.printf("Traffic Jam | Paris 1 | test=%d\n",TJ_TEST);
     if (!Board::begin() || !Renderer::begin()) return;
     snapshots=xQueueCreate(1,sizeof(Screen));
     commands=xQueueCreate(16,sizeof(Command));
@@ -460,7 +516,7 @@ void startTrafficJam() {
 #else
     if(settings.begin("traffic-jam",false)) {
         savedLevel=settings.getUChar("volume",1);
-        for (int i=0;i<2;++i) records[i]=settings.getInt(district(City(i)).bestKey,0);
+        for (int i=0;i<CityCount;++i) records[i]=settings.getInt(district(City(i)).bestKey,0);
     }
     if(savedLevel>Board::MaxVolume) savedLevel=1;
     activeLevel=savedLevel;
@@ -502,11 +558,13 @@ void updateTrafficJam() {
     const uint32_t now=millis();
     if(now-report>=1000) {
         char reportLine[352];
-        int len=snprintf(reportLine,sizeof(reportLine),"%s test=%d mode=%d tick=%u cars=%d waiting=%u pending=%u flow=%d trips=%u taps=%u left=%u right=%u "
+        int len=snprintf(reportLine,sizeof(reportLine),"%s test=%d mode=%d tick=%u cars=%d waiting=%u pending=%u flow=%d trips=%u taps=%u %s=%u %s=%u "
                       "unit=%u block=%d calls=%u rescues=%u fps=%.1f sim_us=%u draw_us=%u lcd_us=%u heap=%u psram=%u\n",
-            view.mode==Mode::Title ? "TITLE" : view.city==City::Midtown ? "MIDTOWN" : "MONTREAL",
+            view.mode==Mode::Title ? "TITLE" : view.city==City::Midtown ? "MIDTOWN" :
+            view.city==City::Paris ? "PARIS" : "MONTREAL",
             TJ_TEST,int(view.mode),view.frame.tick,view.frame.count,view.frame.waiting,view.frame.pending,view.frame.flow,
-            view.frame.trips,view.taps,view.frame.leftTurns,view.frame.rightTurns,
+            view.frame.trips,view.taps,view.city==City::Paris ? "entries" : "left",view.frame.leftTurns,
+            view.city==City::Paris ? "exits" : "right",view.frame.rightTurns,
             unsigned(view.frame.response.kind),int(view.frame.response.block),view.frame.response.calls,
             view.frame.response.rescues,frames*1000.f/(now-report),view.stepUs,
             draw/frames,send/frames,ESP.getFreeHeap(),ESP.getPsramSize());

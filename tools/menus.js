@@ -42,8 +42,8 @@ module.exports = async function menus({ start, add, box, centered, label, button
   function midtown() {
     gradient('eastSky', '009fed', 'b0f8ed');
     box(0, 0, 216, 100, 0, '@eastSky');
-    dot(161, 31, 25, 'fffac5', 0.22);
-    dot(161, 31, 19, 'ffec99');
+    dot(154, 31, 25, 'fffac5', 0.22);
+    dot(154, 31, 19, 'ffec99');
     path('M-3 29H46Q43 24 36 25Q32 16 24 18Q17 18 15 24Q1 20-3 29M115 21H145Q142 17 137 18Q132 10 126 16Q119 15 115 21', 'ffffff', null, 1, 0.86);
     skyline([37, 35, 27, 44, 25, 42, 35, 21, 37, 17, 22, 34, 24, 41, 28, 48, 38, 24, 32, 29, 21, 44, 27, 36, 37, 24, 44], 84, '608fc4');
     tower(10, 45, 15, 38, 'b5f0ff', '1764a7', '3989ba');
@@ -93,11 +93,13 @@ module.exports = async function menus({ start, add, box, centered, label, button
     tower(84, 35, 17, 44, 'ffbb82', '62365d', 'b14f51');
     tower(71, 46, 11, 33, 'ffa578', '773a56', 'c36559');
     // Olympic Stadium and the inclined tower.
+    add('<g transform="translate(-38 0)">');
     path('M172 60L188 13L195 12L189 61Z', 'fff2d0');
     path('M185 59L195 12L198 15L191 62Z', 'c85955');
     path('M188 16L146 55M188 16L156 55M188 16L166 55', null, 'ffead3', 1.1);
     path('M133 64Q157 39 198 59L183 68H138Z', 'ffeecf');
     path('M144 61Q162 48 190 59L180 64Z', 'c45153');
+    add('</g>');
     trees(0, 80, 37, ['eb4d30', '904042', 'ff982d']);
     water(81, '21699b', 'ffac75');
     // Cantilever bridge over the St. Lawrence, with the approach under repair.
@@ -119,6 +121,7 @@ module.exports = async function menus({ start, add, box, centered, label, button
     for (let x = 1; x < 216; x += 8) dot(x, 76, 0.8, 'ffba59');
     box(0, 102, 216, 12, 0, '2c4461');
     box(0, 101, 216, 2, 0, 'e7a797');
+    add('<g transform="translate(15 0)">');
     for (const x of [38, 61]) {
       box(x - 2, 89, 4, 19, 1, '344162');
       dot(x, 88, 3.5, 'ff6600', 0.95);
@@ -131,6 +134,72 @@ module.exports = async function menus({ start, add, box, centered, label, button
       path(`M${x-5} 108l4-15h2l4 15Z`, 'ff6114');
       box(x-3, 100, 6, 3, 0, 'fff4d9');
       box(x-7, 107, 14, 2, 1, '162e48');
+    }
+    add('</g>');
+  }
+
+  function paris() {
+    add('<defs><linearGradient id="dusk" x2="0" y2="1">' +
+        '<stop stop-color="#4335ad"/><stop offset=".57" stop-color="#ef74ab"/>' +
+        '<stop offset="1" stop-color="#ffd38c"/></linearGradient></defs>');
+    box(0, 0, 142, 76, 0, '@dusk');
+    for (const [x, y] of [[43, 10], [68, 18], [11, 36], [54, 29], [100, 14], [129, 11], [111, 29]]) {
+      path(`M${x} ${y-2}v4m-1.4-2h2.8`, null, 'fff6e6', 1.2);
+    }
+    path('M29 9A13 13 0 1 0 42 26A13 13 0 0 1 29 9Z', 'fff6ce');
+    path('M0 53Q23 46 52 52T93 56Q126 36 142 47V78H0Z', 'b45e94');
+    // Slate mansard roofs and illuminated apartments along the Seine.
+    for (let i = 0; i < 10; i++) {
+      const x = i * 15, y = 54 + (i * 5) % 9;
+      box(x, y, 15, 22, 0, i % 2 ? '83416e' : '613567');
+      box(x + 10, y - 9, 2.5, 6, 0, '442852');
+      path(`M${x} ${y}l2-6h11l2 6Z`, '442852');
+      for (let j = 0; j < 3; j++)
+        for (let k = 0; k < 3; k++)
+          box(x + 2 + j*4, y + 2 + k*5, 2, 3, 0, (i+j+k)%3 ? 'ffcf85' : '432557');
+    }
+    // Lattice legs, arched opening and the two observation decks.
+    const iron = '302353', light = 'ffd486';
+    add('<g transform="translate(82 0)">');
+    path('M0 6V17', null, iron, 1.6);
+    box(-2.5, 12, 5, 5, 0.8, iron);
+    path('M-2 16H2Q4 49 25 76H15Q0 50-15 76H-25Q-4 49-2 16Z', iron);
+    path('M0 29L3 44H-3ZM-4 49H4L8 57H-8Z', 'ff9e97');
+    for (const s of [-1,1]) {
+      add(`<g transform="scale(${s} 1)">`);
+      path('M1 17L5 42L5 47L11 56L11 60L20 73M5 49L10 49L7 52L12 52L9 55', null, light, 0.9);
+      add('</g>');
+    }
+    for (const [y,w] of [[44,19],[57,32]]) {
+      box(-w/2, y, w, 4, 0.7, iron);
+      box(1-w/2, y+1, w-2, 1.1, 0, light);
+    }
+    dot(0, 6, 1.4, 'fff6ce');
+    add('</g>');
+    trees(0, 76, 25, ['bb426e', '3e2b62', '7e3d79']);
+    water(76, '29397b', 'f395cd');
+    for (const x of [3, 53, 103]) {
+      path(`M${x} 90V75h50v15h-4c-4-15-38-15-42 0Z`, '1a2149');
+      path(`M${x + 3} 89c4-15 40-15 44 0`, null, 'ffa367', 1);
+    }
+    box(0, 72, 142, 4, 0, '1a2149');
+    box(0, 72, 142, 1.5, 0, light);
+    for (let x = 4; x < 142; x += 25) {
+      box(x - 0.7, 65, 1.4, 7, 0, '1a2149');
+      dot(x, 65, 3.6, light, 0.26);
+      dot(x, 65, 1.7, 'fff9b7');
+    }
+    box(0, 101, 142, 11, 0, '302e56');
+    box(0, 100, 142, 2, 0, 'f6a5be');
+    for (let x = 2; x < 142; x += 18) box(x, 108, 9, 1, 0, 'ffffff', 0.75);
+    // French roundabout sign.
+    box(33, 92, 3, 17, 0, 'adcad8');
+    dot(34.5, 83, 16, 'ffffff');
+    dot(34.5, 83, 14.4, '005fda');
+    for (const angle of [0, 120, 240]) {
+      add(`<g transform="translate(34.5 83) rotate(${angle})">`);
+      path('M7-4Q4-10-3-7M-1-10L-4-7L0-5', null, 'ffffff', 2.1);
+      add('</g>');
     }
   }
 
@@ -152,20 +221,27 @@ module.exports = async function menus({ start, add, box, centered, label, button
   dot(351, 31, 3.2, navy);
   label(365, 39, 'Choose a city', 14, 'f0f9ff', 650);
 
-  add('<defs><clipPath id="card"><rect width="216" height="185" rx="17"/></clipPath></defs>');
-  for (const east of [true, false]) {
-    add(`<g transform="translate(${east ? 17 : 247} 69)">`);
-    box(0, 4, 216, 185, 17, '02091a', 0.46);
+  const cards = [
+    ['Midtown', 'NYC rush hour', midtown, 38, '50dffa'],
+    ['Montréal', 'Bridge detour', montreal, 25, 'ffaf57'],
+    ['Paris', 'Roundabout', paris, 0, 'ff9ecb'],
+  ];
+  add('<defs><clipPath id="card"><rect width="142" height="185" rx="15"/></clipPath></defs>');
+  for (const [i, [name, challenge, draw, crop, accent]] of cards.entries()) {
+    add(`<g transform="translate(${17 + i*152} 69)">`);
+    box(0, 4, 142, 185, 15, '02091a', 0.46);
     add('<g clip-path="url(#card)">');
-    box(0, 0, 216, 185, 0, '183650');
-    if (east) midtown(); else montreal();
-    box(0, 112, 216, 2, 0, east ? '50dffa' : 'ffaf57');
+    box(0, 0, 142, 185, 0, '183650');
+    add(`<g transform="translate(${-crop} 0)">`);
+    draw();
     add('</g>');
-    box(0, 0, 216, 185, 17, 'none', 0.84, '6689a6', 1);
-    label(14, 144, east ? 'Midtown' : 'Montréal', 22, 'ffffff', 750);
-    label(15, 166, east ? 'New York rush hour' : 'Bridge detour', 13, pale, 500);
-    dot(181, 149, 21, mint);
-    path('M174 149H188M182 142L189 149L182 156', null, navy, 3);
+    box(0, 112, 142, 2, 0, accent);
+    add('</g>');
+    box(0, 0, 142, 185, 15, 'none', 0.84, '6689a6', 1);
+    label(10, 144, name, 19.5, 'ffffff', 750);
+    label(11, 166, challenge, 13, pale, 500);
+    dot(117, 149, 15.5, mint);
+    path('M111 149H123M118 144L123 149L118 154', null, navy, 2.6);
     add('</g>');
   }
   await bake('titleScreen', 480, 272);

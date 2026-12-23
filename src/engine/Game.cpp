@@ -62,7 +62,7 @@ uint32_t Game::nextArrival(int lane, uint32_t scheduled) const {
     n *= 0x7feb352du;
     n ^= n >> 15;
     const auto& map=district(city_);
-    const int interval = map.interval - smaller(6*Hz,scheduled/map.ramp);
+    const int interval = map.baseInterval(scheduled);
     const int rush = scheduled>=1200 && scheduled<3600 && lane<3 ? map.rushAdvance : 0;
     return scheduled + interval - rush + n%(4*Hz+1);
 }

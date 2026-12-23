@@ -46,8 +46,15 @@ uint32_t ParisGame::Car::mask() const {
 uint32_t ParisGame::nextArrival(int lane,uint32_t time) const {
     const auto& map=district(City::Paris);
     const uint32_t n=mix(seed_^lane*0x9e3779b9u^time*0x85ebca6bu);
-    const int rush=time>=1200 && time<3600 && lane<6 ? map.rushAdvance : 0;
-    return time+map.interval-smaller(120,time/map.ramp)-rush+n%81;
+    // From 1:00 onward a wave moves between the northern diagonal
+    // boulevards, central pair and southern diagonals every 30 seconds.
+    // Relieve the other approaches while the busy pair feeds the ring.
+    int interval=map.baseInterval(time);
+    if (time>=60*Hz) {
+        const int pair=((time-60*Hz)/(30*Hz))%3;
+        interval+=lane<6 && lane%3==pair ? -map.rushAdvance : 15;
+    }
+    return time+interval+n%81;
 }
 
 void ParisGame::spawn(int lane,int dest,int pos,uint16_t id,uint32_t age) {

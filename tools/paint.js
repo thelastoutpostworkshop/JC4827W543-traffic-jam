@@ -79,29 +79,30 @@ function grad(id, a, b, s = false) {
       '>',
   );
 }
+// Dark asphalt and saturated signals keep the active lanes distinct on the LCD.
 add('<defs>');
 for (const args of [
-  ['road', '526274', '394859'],
-  ['sea', '37c3cb', '278bb4'],
-  ['glass', 'a5d8e8', '5188ad'],
-  ['water', '6fe9e6', '2aaec8'],
-  ['park', 'b3d974', '7dbb66'],
-  ['treeA', 'c8ed6c', '589d39', true],
-  ['treeB', '8ed64e', '27854a', true],
-  ['treeC', '73d48b', '247859', true],
-  ['top', 'ffffff', 'dce5e1'],
-  ['cream', 'fff9e7', 'efd7ba'],
-  ['orange', 'ffb287', 'e47b58'],
+  ['road', '34455d', '17253a'],
+  ['sea', '02babc', '0063a1'],
+  ['glass', '7ddaff', '2b639c'],
+  ['water', '47efeb', '018bc8'],
+  ['park', '8bdb4b', '36a54e'],
+  ['treeA', 'b8f446', '348020', true],
+  ['treeB', '70df34', '03733e', true],
+  ['treeC', '4cdb75', '036149', true],
+  ['top', 'ffffff', 'b9ccde'],
+  ['cream', 'ffe7b8', 'e3b777'],
+  ['orange', 'ff9157', 'd54525'],
   ['cyan', '82dfe2', '5cafbe'],
-  ['hud', '243952', '10253c'],
+  ['hud', '142842', '061321'],
   ['sun', 'fff2c0', 'fff7d9'],
   ['blue', '648ee1', '3567ce'],
-  ['r', 'ff9264', 'ef493c'],
-  ['y', 'ffe77c', 'ec9c11'],
+  ['r', 'ff7443', 'ed202b'],
+  ['y', 'ffde47', 'f18100'],
   ['w', 'ffffff', 'd9e1e7'],
-  ['b', '76dfff', '248ae9'],
-  ['m', '79f9db', '0dbbab'],
-  ['v', 'c0b3fa', '8372dd'],
+  ['b', '61d5ff', '006bff'],
+  ['m', '4efbd1', '00a58b'],
+  ['v', 'be8cff', '743dff'],
 ])
   grad(...args);
 add('</defs>');
@@ -120,24 +121,24 @@ const ranges = [
 ];
 for (const [a, b] of ranges)
   for (const y of ys) {
-    for (let x = a + 28; x < b - 25; x += 11) ln(x, y, x + 5, y, 'fff9dc', 0.8, 0.62);
+    for (let x = a + 28; x < b - 25; x += 11) ln(x, y, x + 5, y, 'fff9dc', 0.8, 0.54);
   }
 for (const x of xs)
   for (const y of [-18, ...ys]) {
-    for (let j = y + 27; j < y + 61; j += 10) ln(x, j, x, j + 4, 'fff9dc', 0.8, 0.62);
+    for (let j = y + 27; j < y + 61; j += 10) ln(x, j, x, j + 4, 'fff9dc', 0.8, 0.54);
   }
 function sidewalk(x, y, w, h) {
   box(x - 2, y - 2, w + 4, h + 4, 10, '182536', 0.43);
   box(x - 1, y - 1, w + 2, h + 2, 9, '849092');
-  box(x, y, w, h, 8, 'e3dfd2', 1, 'fff5df', 0.9);
-  box(x + 3.7, y + 3.7, w - 7.4, h - 7.4, 5.4, 'd8cfbb');
+  box(x, y, w, h, 8, 'd3ccb7', 1, 'fff5df', 0.9);
+  box(x + 3.7, y + 3.7, w - 7.4, h - 7.4, 5.4, 'b8ae97');
 }
 for (const [l, r] of ranges) for (const t of [-18, ...ys]) sidewalk(l + 15, t + 15, r - l - 30, 54);
 for (const x of xs)
   for (const y of ys)
     for (let a = 0; a < 360; a += 90) {
       g(x, y, a);
-      for (let j = -10; j < 12; j += 3.5) box(j - 1, 16, 1.9, 4, 0.3, 'd8e3e5', 0.75);
+      for (let j = -10; j < 12; j += 3.5) box(j - 1, 16, 1.9, 4, 0.3, 'ebf6ff', 0.75);
       ln(1.6, 22, 11.8, 22, white, 1, 0.66);
       end();
     }
@@ -155,7 +156,7 @@ function tree(x, y, r = 6, t = pick(['A', 'A', 'B', 'C'])) {
 }
 function panel(x, y, w, h) {
   box(x + 0.5, y + 1.1, w, h, 0.7, '385676', 0.49);
-  box(x, y, w, h, 0.7, '4679a2', 1, 'e3f6fb', 0.45);
+  box(x, y, w, h, 0.7, '205794', 1, 'e3f6fb', 0.45);
   for (let x1 = x + w / 3; x1 < x + w - 0.9; x1 += w / 3) ln(x1, y, x1, y + h, 'c6dde3', 0.4);
   ln(x, y + h * 0.5, x + w, y + h * 0.5, 'b5d9ea', 0.4);
   path(
@@ -174,10 +175,10 @@ function hvac(x, y, w, h) {
 }
 function building(x, y, w, h, style = 'top', kind = 0, n = 7, r = 3.3) {
   shadow(x, y, w, h + n, r, 1.4);
-  box(x, y + 2, w, h + n - 2, r, '456880');
-  box(x, y + 1, w - 1, h + n - 2, r, '7295a6');
+  box(x, y + 2, w, h + n - 2, r, '264872');
+  box(x, y + 1, w - 1, h + n - 2, r, '507d94');
   for (let k = 0; k < n - 1; k += 3.4) {
-    box(x + 1, y + h + k - 1, w - 2, 1.8, 0.5, '395978');
+    box(x + 1, y + h + k - 1, w - 2, 1.8, 0.5, '17345a');
     for (let j = x + 3; j < x + w - 3; j += 5.3) box(j, y + h + k - 1, 1.2, 1.8, 0, 'b4d3d5');
   }
   box(x, y + 0.9, w, h, r, '8e9f9d');
@@ -261,7 +262,7 @@ tree(55, 123);
 tree(27, 94, 5, 'B');
 building(99, 87, 40, 31, 'top', 4, 8);
 building(145, 87, 46, 19, 'cream', 1, 4);
-box(143, 116, 48, 12, 3, '91bd72');
+box(143, 116, 48, 12, 3, '67ab42');
 tree(149, 121, 5);
 tree(157, 122, 4);
 tree(171, 121, 5);
@@ -283,8 +284,8 @@ tree(48, 176, 5);
 box(96, 169, 103, 46, 6, '@park');
 function tennis(x, y) {
   shadow(x, y, 59, 35, 3, 0.55);
-  box(x, y, 59, 35, 3, '318e81');
-  box(x + 4, y + 4, 51, 27, 1, '4d9cc8', 1, 'fffceb', 0.9);
+  box(x, y, 59, 35, 3, '047b70');
+  box(x + 4, y + 4, 51, 27, 1, '117bbb', 1, 'fffceb', 0.9);
   for (let dy of [7, 28]) ln(x + 4, y + dy, x + 55, y + dy, white, 0.65);
   for (let dx of [14, 45]) ln(x + dx, y + 7, x + dx, y + 28, white, 0.65);
   ln(x + 14, y + 17.5, x + 45, y + 17.5, white, 0.65);
@@ -316,7 +317,7 @@ for (let n = 0; n < 100; n++) {
 for (let y of [0, 85, 168, 250]) {
   box(378, y, 32, 51, 5, 'd0af8e');
   box(377, y - 1, 31, 50, 4, 'f1e1c2');
-  box(381, y + 2, 23, 44, 3, '94c978');
+  box(381, y + 2, 23, 44, 3, '5bbd50');
   for (let j = 0; j < 3; j++) tree(395, y + 8 + j * 15, 6.8, j === 1 ? 'B' : 'A');
 }
 for (let y of ys) {
@@ -345,13 +346,13 @@ boat(428, 198, 157, 0.85);
 boat(459, 21, -5, 0.8);
 function car(x, y, d, t, bus = false) {
   g(x, y, d);
-  box(-7.4, -3.2, 16, 8.7, 2.5, '0c1c2a', 0.44);
+  box(-7.4, -3.2, 16, 8.7, 2.5, '020c1b', 0.44);
   box(-7.8, -3.5, 15.8, 8, 2.3, '172634', 0.57);
   box(-7.6, -4, 15, 7.8, 2.4, '@' + t, 1, navy, 0.45);
   box(-4.8, -3.15, 9.8, 6, 1.7, '1d384a');
   path('M2 -3L4 -2.6L4.3 1L2.5 -0.2Z', '87b4cc', undefined, 0, 0.7);
   box(-3.4, -2.68, 5.8, 5.1, 1.05, '@' + t);
-  ln(-5.5, -3.3, 5.1, -3.3, white, 0.6, 0.65);
+  ln(-5.5, -3.3, 5.1, -3.3, white, 0.55, 0.4);
   if (t === 'y') {
     box(-1.5, -1.8, 1.9, 3.4, 0.6, 'b27d19');
     box(-1.6, -2, 1.6, 3.1, 0.5, 'fff7ca');
@@ -363,18 +364,18 @@ function car(x, y, d, t, bus = false) {
   end();
 }
 
-const mint = '42ffb2',
-  coral = 'ff645b';
+const mint = '00ff87',
+  coral = 'ff372b';
 function signal(x, y, v) {
   g(x, y, v & 1 ? 90 : 0);
   for (let a of [0, 90, 180, 270]) {
     g(0, 0, a);
-    const color = a % 180 === 0 || v === 4 ? coral : v >= 2 ? 'ffc03d' : mint;
+    const color = a % 180 === 0 || v === 4 ? coral : v >= 2 ? 'ffb500' : mint;
     for (let i = 0; i < 6; i++) ln(-6, -11.9, 6, -11.9, color, i * 1.8, 0.042);
-    ln(-6.4, -12.5, 6.4, -12.5, '192a38', 5.1);
-    ln(-6.3, -12.6, 6.3, -12.6, color, 3.2);
-    ln(-6.3, -13.1, 6.3, -13.1, white, 0.65, 0.52);
-    if (a % 180 !== 0 && v !== 4) path('M-2 -4L.4 -6.5L2.8 -4', 'none', color, 1.55);
+    ln(-6.4, -12.5, 6.4, -12.5, '050f25', 5.1);
+    ln(-6.3, -12.6, 6.3, -12.6, color, 3.55);
+    ln(-6.3, -13.1, 6.3, -13.1, white, 0.55, 0.24);
+    if (a % 180 !== 0 && v !== 4) path('M-2 -4L.4 -6.5L2.8 -4', 'none', color, 1.85);
     end();
   }
   end();
@@ -442,7 +443,7 @@ function start(w, h) {
     defs;
 }
 let output = '// Generated by tools/paint.js. Zero denotes transparency.\n';
-async function bake(name, w, h, matte = 0x142b42) {
+async function bake(name, w, h, matte = 0x0c1c31) {
   const data = await sharp(Buffer.from(svg + '</svg>'))
     .resize(w, h)
     .ensureAlpha()
@@ -482,7 +483,7 @@ function centered(x, y, t, size, color = 'ffffff', weight = 650) {
   );
 }
 function button(x, y, w, h, t, primary = false) {
-  box(x, y, w, h, h / 2, primary ? '68f2c6' : '34516b');
+  box(x, y, w, h, h / 2, primary ? '68f2c6' : '244562');
   centered(x + w / 2, y + h / 2 + 4.7, t, 14, primary ? '14354a' : white, 700);
 }
 (async () => {
@@ -491,10 +492,10 @@ function button(x, y, w, h, t, primary = false) {
   start(6 * 20, 4 * 20);
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < 6; j++) car(j * 20 + 10, i * 20 + 10, i * 90, ['w', 'b', 'y', 'r', 'm', 'v'][j]);
-  await bake('cars', 120, 80, 0x435466);
+  await bake('cars', 120, 80, 0x273549);
   start(5 * 30, 30);
   for (let i = 0; i < 5; i++) signal(i * 30 + 15, 15, i);
-  await bake('signals', 150, 30, 0x445263);
+  await bake('signals', 150, 30, 0x273549);
   start(13 * 9, 36);
   for (let j = 0; j < 2; j++)
     for (let i = 0; i < 13; i++)
@@ -512,7 +513,7 @@ function button(x, y, w, h, t, primary = false) {
   centered(113, 20, 'Tap a junction to start', 14, '79ffd6');
   await bake('hint', 226, 32);
   start(200, 32);
-  box(0, 0, 200, 32, 16, 'b93d35');
+  box(0, 0, 200, 32, 16, 'c5211d');
   label(15, 21, 'Gridlock in', 14);
   label(132, 21, 'seconds', 14);
   await bake('warning', 200, 32);

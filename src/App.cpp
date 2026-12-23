@@ -8,6 +8,9 @@
 #include "engine/Controls.h"
 #include "graphics/Renderer.h"
 #include "hardware/Board.h"
+#if TJ_TEST
+#include "hardware/StreetVoice.h"
+#endif
 #include <Arduino.h>
 #include <Preferences.h>
 #include <freertos/FreeRTOS.h>
@@ -47,6 +50,7 @@ void restart() {
     game.reset(Seed,state.city);
     state.best=records[int(state.city)];
     state.mode = Mode::Ready;
+    state.intro.enabled=false;
     state.taps = 0;
     game.snapshot(state.frame);
 }
@@ -55,10 +59,17 @@ void handle(const Command& input) {
     if (!input.applies(state)) return;
     const Point p=input.point;
     if (state.mode==Mode::Title) {
-        if (p.y>=68 && p.y<264 && p.x>=12 && p.x<468) {
+        if (p.y>=5 && p.y<63 && p.x>=370 && p.x<480) {
+            state.intro.enabled=false;
+            state.mode=Mode::About;
+        } else if (p.y>=5 && p.y<63 && p.x>=275 && p.x<370) {
+            state.intro.toggle(micros());
+        } else if (p.y>=68 && p.y<264 && p.x>=12 && p.x<468) {
             state.city=City((p.x-12)/152);
             restart();
         }
+    } else if (state.mode==Mode::About) {
+        if (p.x>=0 && p.x<110 && p.y>=0 && p.y<58) state.mode=Mode::Title;
     } else if (state.mode==Mode::Finished) {
         if (p.y>=177 && p.y<246 && p.x>=72 && p.x<408) {
             if (p.x<240) state.mode=Mode::Title;
@@ -236,19 +247,27 @@ void playTo(City city,uint32_t target) {
     state.healthy &= state.frame.tick==target;
 }
 
+constexpr int MenuSteps=36;
 void replay(int i) {
-    if(i==0) {
+    if (i==-MenuSteps) {
         // Allow the first full display transfer and the CPU 0 idle task to
         // finish before the high-priority, accelerated test workload.
         vTaskDelay(pdMS_TO_TICKS(120));
         ++run;
         cases=failed=0;
         state.city=City::Midtown;
-        Serial.printf("BEGIN build=weather-4 suite=11 run=%u seed=%u\n",run,Seed);
+        Serial.printf("BEGIN build=intro-2 suite=12 run=%u seed=%u\n",run,Seed);
         restart();
         state.volume=0;
         state.healthy=true;
         check("audio-range",Board::audioRangeTest());
+        check("street-kernel",streetTest());
+        check("intro-audio",introAudioTest());
+        Intro clock;
+        constexpr uint32_t at=0xfff00000u;
+        clock.toggle(at);
+        check("intro-clock",clock.elapsed(at)==0 && clock.playing(at+7999999u) &&
+              !clock.playing(at+8000000u));
         check("siren-kernel",Board::sirenKernelTest());
         check("effects",Board::effectsTest());
         check("assembly",tj_selftest());
@@ -273,7 +292,29 @@ void replay(int i) {
         state.mode=Mode::Title;
         click(10,30);
         check("title",state.mode==Mode::Title);
+        click(321,32);
+    }
+    if (i==-28) {
+        check("intro-replay",state.mode==Mode::Title && state.intro.playing(micros()) &&
+              !state.frame.tick);
+        inject(true,416,33);
+        inject(true,55,31); // A held contact cannot also press Back.
+        inject(false,55,31);
+        click(376,144); // Scanning the QR needs no touch action.
+        check("about",state.mode==Mode::About && !state.intro.enabled && !state.frame.tick);
+    }
+    if (i==-6) {
+        click(48,26);
+        check("about-back",state.mode==Mode::Title && !state.intro.enabled && !state.frame.tick);
+        click(320,35);
+        click(320,35);
+        check("intro-stop",!state.intro.enabled && state.mode==Mode::Title);
+        click(320,35);
+    }
+    if (i==0) {
+        const bool playing=state.intro.playing(micros());
         click(100,116);
+        check("intro-skip",playing && !state.intro.enabled && state.mode==Mode::Ready);
         check("choose",state.mode==Mode::Ready && !state.frame.tick);
         check("medals",rating(0)==0 && rating(7999)==0 && rating(8000)==1 && rating(18000)==2 &&
               rating(5000,City::Montreal)==1 && rating(10000,City::Montreal)==2 &&
@@ -445,7 +486,7 @@ void replay(int i) {
         click(224,190);
         check("weather-retry",state.mode==Mode::Ready && !state.frame.tick &&
               !Weather::at(state.frame.tick).lightKey() && game.valid());
-        Serial.printf("END build=weather-4 run=%u expected=72 cases=%d passed=%d failed=%d\n",
+        Serial.printf("END build=intro-2 run=%u expected=80 cases=%d passed=%d failed=%d\n",
                       run,cases,cases-failed,failed);
     }
 }
@@ -456,9 +497,9 @@ void simulate(void*) {
     uint32_t phase=0;
     for (;;) {
 #if TJ_TEST
-        const int i=phase++%706;
+        const int i=int(phase++%(706+MenuSteps))-MenuSteps;
         replay(i);
-        if (i==0 || i==295 || i==442 || i==490 || i==542 || i==625)
+        if (i==-MenuSteps || i==295 || i==442 || i==490 || i==542 || i==625)
             wake=xTaskGetTickCount(); // exclude fast-forward self-tests
 #else
         Command input;
@@ -474,6 +515,9 @@ void simulate(void*) {
         state.healthy &= game.valid();
 #endif
         state.stamp=micros();
+        // Retire the one-shot before the 32-bit microsecond clock wraps.
+        if (state.mode!=Mode::Title || !state.intro.playing(state.stamp))
+            state.intro.enabled=false;
         xQueueOverwrite(snapshots, &state);
         vTaskDelayUntil(&wake,pdMS_TO_TICKS(TickMs));
     }
@@ -519,6 +563,7 @@ void updateView() {
         savedLevel=activeLevel;
     }
 #endif
+    Board::intro(view.mode==Mode::Title && view.intro.enabled);
     const auto& call=view.frame.response;
     const bool running=view.mode==Mode::Running;
     Board::siren(running ? call.kind : 0,call.proximity,running ? Weather::at(view.frame.tick).rain : 0);
@@ -538,7 +583,8 @@ void updateView() {
         if(view.best>settings.getInt(key,0)) settings.putInt(key,view.best);
 #endif
     }
-    else if(old==Mode::Title && view.mode==Mode::Ready) Board::cue(1);
+    else if ((old==Mode::Title && view.mode!=Mode::Title) ||
+             (old==Mode::About && view.mode==Mode::Title)) Board::cue(1);
     else if(!countdown && view.frame.countdown>0) Board::cue(2);
     else if(view.taps>taps) Board::cue(1);
 }
@@ -550,7 +596,7 @@ void startTrafficJam() {
     // brief waits for USB to drain bursts of adjacent CASE records.
     Serial.setTxTimeoutMs(TJ_TEST ? 2 : 0);
     delay(250);
-    Serial.printf("Traffic Jam | Weather 4 | test=%d\n",TJ_TEST);
+    Serial.printf("Traffic Jam | Intro 2 | test=%d\n",TJ_TEST);
     if (!Board::begin() || !Renderer::begin()) return;
     snapshots=xQueueCreate(1,sizeof(Screen));
     commands=xQueueCreate(16,sizeof(Command));
@@ -572,7 +618,11 @@ void startTrafficJam() {
     state.healthy=true;
     restart();
     state.mode=Mode::Title;
+    // The replay starts its timed intro after its accelerated simulation
+    // batch, when the display task has the same CPU budget as in play.
+    if (!TJ_TEST) state.intro.toggle(micros());
     view=state;
+    Board::intro(state.intro.enabled);
     started=xTaskCreatePinnedToCore(simulate,"traffic",8192,nullptr,2,nullptr,0)==pdPASS;
 }
 
@@ -604,16 +654,19 @@ void updateTrafficJam() {
     const uint32_t now=millis();
     if(now-report>=1000) {
         const auto sky=Weather::at(view.frame.tick);
+        // Avoid lazy allocations in the printf floating-point formatter.
+        const unsigned fps10=(frames*10000u+(now-report)/2)/(now-report);
         char reportLine[352];
         int len=snprintf(reportLine,sizeof(reportLine),"%s test=%d mode=%d tick=%u cars=%d waiting=%u pending=%u flow=%d trips=%u taps=%u %s=%u %s=%u "
-                      "unit=%u block=%d calls=%u rescues=%u sky=%d rain=%u fps=%.1f sim_us=%u draw_us=%u submit_us=%u lcd_us=%u heap=%u psram=%u\n",
-            view.mode==Mode::Title ? "TITLE" : view.city==City::Midtown ? "MIDTOWN" :
+                      "unit=%u block=%d calls=%u rescues=%u sky=%d rain=%u fps=%u.%u sim_us=%u draw_us=%u submit_us=%u lcd_us=%u heap=%u psram=%u\n",
+            view.mode==Mode::Title ? "TITLE" : view.mode==Mode::About ? "ABOUT" :
+            view.city==City::Midtown ? "MIDTOWN" :
             view.city==City::Paris ? "PARIS" : "MONTREAL",
             TJ_TEST,int(view.mode),view.frame.tick,view.frame.count,view.frame.waiting,view.frame.pending,view.frame.flow,
             view.frame.trips,view.taps,view.city==City::Paris ? "entries" : "left",view.frame.leftTurns,
             view.city==City::Paris ? "exits" : "right",view.frame.rightTurns,
             unsigned(view.frame.response.kind),int(view.frame.response.block),view.frame.response.calls,
-            view.frame.response.rescues,sky.lightKey(),unsigned(sky.rain),frames*1000.f/(now-report),view.stepUs,
+            view.frame.response.rescues,sky.lightKey(),unsigned(sky.rain),fps10/10,fps10%10,view.stepUs,
             draw/frames,submit/frames,send/frames,ESP.getFreeHeap(),ESP.getPsramSize());
         if (len>0 && len<int(sizeof(reportLine)) && Serial.availableForWrite()>=len)
             Serial.write(reinterpret_cast<const uint8_t*>(reportLine),len);

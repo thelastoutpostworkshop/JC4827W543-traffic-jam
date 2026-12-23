@@ -1,5 +1,4 @@
-// Native-size menu artwork for paint.js. Only the rating strip, numeric
-// readouts, and volume meter change when these panels are open.
+// Native-size menu artwork for paint.js. CityIntro adds the moving layers.
 module.exports = async function menus({ start, add, box, centered, label, button, bake }) {
   const mint = '65f6c7', pale = 'c6e0f4', navy = '10273f';
   function path(d, fill, stroke, width = 1, opacity = 1) {
@@ -217,9 +216,15 @@ module.exports = async function menus({ start, add, box, centered, label, button
     dot(31 + 18 * i, 32.5, 2, 'ffffff', 0.54);
   }
   add('<text x="93" y="47" font-family="Segoe UI,Arial,sans-serif" font-weight="800" font-size="35" letter-spacing="-1" fill="white">Traffic <tspan fill="#65f6c7">Jam</tspan></text>');
-  path('M351 43Q343 36 343 31A8 8 0 1 1 359 31Q359 36 351 43Z', mint);
-  dot(351, 31, 3.2, navy);
-  label(365, 39, 'Choose a city', 14, 'f0f9ff', 650);
+  // Title controls have a larger invisible hit area above the cards.
+  box(283, 16, 81, 37, 18.5, '163852', 1, '537993');
+  path('M298 28L308 34.5L298 41Z', mint);
+  label(315, 40, 'Intro', 16, 'ffffff', 700);
+  box(375, 16, 89, 37, 18.5, mint);
+  dot(393, 34.5, 9.1, navy);
+  dot(393, 30.5, 1.25, mint);
+  path('M393 34v5', null, mint, 2.3);
+  label(407, 40, 'About', 16, navy, 700);
 
   const cards = [
     ['Midtown', 'NYC rush hour', midtown, 38, '50dffa'],

@@ -2,8 +2,10 @@
 // A capture can start halfway through one run and end halfway through another.
 'use strict';
 const fs = require('node:fs');
-const build = 'weather-4';
+const build = 'intro-2';
 const checks = new Set([
+  'street-kernel', 'intro-audio', 'intro-clock', 'intro-replay',
+  'about', 'about-back', 'intro-stop', 'intro-skip',
   'blend', 'weather', 'rain-audio', 'twilight', 'night-rain', 'weather-pause',
   'weather-resume', 'day-rain', 'weather-retry',
   'orbit', 'paris-routes', 'paris-selected', 'paris-drive', 'paris-calls', 'paris-repeat',
@@ -26,7 +28,7 @@ function verify(text) {
     }
     if (line.startsWith('BEGIN ')) {
       if (active) throw new Error('Run interrupted before END');
-      if (fields.build !== build || fields.suite !== '11' || !fields.run || fields.seed !== '4827543')
+      if (fields.build !== build || fields.suite !== '12' || !fields.run || fields.seed !== '4827543')
         throw new Error('Unexpected replay header: ' + line);
       active = { id: fields.run, missing: new Set(checks) };
     } else if (active && line.startsWith('CASE ')) {

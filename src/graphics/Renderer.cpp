@@ -1,5 +1,7 @@
 #include "Renderer.h"
 #include "Atmosphere.h"
+#include "About.h"
+#include "CityIntro.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 
@@ -245,11 +247,34 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     static uint32_t oldTrips=0, oldSeconds=0;
     changed = {};
     changed.full = lastMode != int(s.mode);
-    if (s.mode==Mode::Title) {
+    if (s.mode==Mode::Title || s.mode==Mode::About) {
+        static bool wasPlaying=false;
         lastMode=int(s.mode);
         restoreAll=true;
         oldCount=0;
+        if (s.mode==Mode::About) {
+            if (changed.full) About::draw(image);
+            wasPlaying=false;
+            return image;
+        }
         if (changed.full) tj_copy(image,titleScreen,Width*Height);
+        const unsigned ms=s.intro.elapsed(now);
+        const bool playing=ms<Intro::DurationMs;
+        if (playing || (wasPlaying && !changed.full))
+            CityIntro::paint(image,titleScreen,ms,changed.rows);
+        if (changed.full || playing!=wasPlaying) {
+            // Replace the play triangle with a stop square for the duration.
+            for (int y=26;y<=42;++y) {
+                const int i=y*Width;
+                if (playing) {
+                    for (int x=296;x<=310;++x)
+                        image[i+x]=(x>=297 && x<=307 && y>=29 && y<=39) ?
+                            0x67b8 : titleScreen[i+312];
+                } else tj_copy(image+i+296,titleScreen+i+296,15);
+            }
+            mark(296,26,15,17);
+        }
+        wasPlaying=playing;
         return image;
     }
     const bool radial=s.city==City::Paris;

@@ -1,7 +1,8 @@
 #pragma once
 #include "Game.h"
+#include "Intro.h"
 
-enum class Mode : uint8_t { Ready, Running, Paused, Finished, Title };
+enum class Mode : uint8_t { Ready, Running, Paused, Finished, Title, About };
 inline int rating(int score, City city=City::Midtown) {
     const auto& map=district(city);
     return score>=map.gold ? 2 : score>=map.silver ? 1 : 0;
@@ -14,6 +15,7 @@ struct Screen {
     uint32_t stamp, taps, stepUs;
     bool healthy;
     int best;
+    Intro intro;
 };
 struct Point { int16_t x, y; };
 

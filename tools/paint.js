@@ -341,11 +341,34 @@ function boat(x, y, a, s = 1) {
   box(-3, 5, 6, 2, 0.4, 'edad70');
   end();
 }
-boat(447, 108, -25, 1.1);
-boat(428, 198, 157, 0.85);
-boat(459, 21, -5, 0.8);
-function car(x, y, d, t, bus = false) {
+// The ferry and its wake move behind the bridge decks in Renderer.cpp.
+function car(x, y, d, t) {
   g(x, y, d);
+  if (t === 'bus' || t === 'van') {
+    // Short city shuttles and parcel trucks fit the 19 px traffic spacing.
+    const bus = t === 'bus';
+    const paint = bus ? '1edbc9' : 'ff8643';
+    box(-8.4, -3.5, 17.5, 9, 1.9, '020c1b', 0.58);
+    box(-8.5, -4.2, 17, 8.4, 1.35, paint, 1, navy, 0.55);
+    box(4.1, -3.5, 2.7, 7, 0.8, '112738');
+    box(4.6, -3, 1.6, 3.2, 0.5, '6083a8');
+    if (bus) {
+      for (const y of [-3.3, 2.05])
+        for (let i=0; i<4; ++i) box(i*2.9-7.4,y,2.15,1.3,0.2,'142b41');
+      box(-7.3,-1.6,10.6,3.2,0.65,'e5f8f3');
+      for (const x of [-6.4,-1.2]) box(x,-1.15,2.8,2.3,0.4,'83a8b1');
+    } else {
+      box(-8,-3.6,10.9,7.2,0.65,'fff8eb');
+      box(-7.8,2.1,10.3,1.15,0.1,'d5d4cd');
+      path('M-5 -1.7H-1L1 0L-1 1.7H-5L-3 0Z',paint);
+    }
+    for (const y of [-2.1,2.1]) {
+      box(7,y-0.8,0.95,1.6,0.3,'fff6cf');
+      box(-8,y-0.8,1,1.6,0.3,'ee3042');
+    }
+    end();
+    return;
+  }
   box(-7.4, -3.2, 16, 8.7, 2.5, '020c1b', 0.44);
   box(-7.8, -3.5, 15.8, 8, 2.3, '172634', 0.57);
   box(-7.6, -4, 15, 7.8, 2.4, '@' + t, 1, navy, 0.45);
@@ -354,6 +377,8 @@ function car(x, y, d, t, bus = false) {
   box(-3.4, -2.68, 5.8, 5.1, 1.05, '@' + t);
   ln(-5.5, -3.3, 5.1, -3.3, white, 0.55, 0.4);
   if (t === 'y') {
+    for (const y of [-3.55, 2.75])
+      for (let i=0; i<4; ++i) box(-4+i*2, y, 1, 0.85, 0.05, '2f2c1c');
     box(-1.5, -1.8, 1.9, 3.4, 0.6, 'b27d19');
     box(-1.6, -2, 1.6, 3.1, 0.5, 'fff7ca');
   }
@@ -391,11 +416,17 @@ function signal(x, y, v) {
   for (let a of [0, 90, 180, 270]) {
     g(0, 0, a);
     const color = a % 180 === 0 || v === 4 ? coral : v >= 2 ? 'ffb500' : mint;
-    for (let i = 0; i < 6; i++) ln(-6, -11.9, 6, -11.9, color, i * 1.8, 0.042);
+    for (let i = 1; i < 6; i++) ln(-6, -11.9, 6, -11.9, color, i * 1.75, 0.052);
+    ln(-6.8, -12, 6.8, -12, '0c1827', 5.8);
     ln(-6.4, -12.5, 6.4, -12.5, '050f25', 5.1);
     ln(-6.3, -12.6, 6.3, -12.6, color, 3.55);
     ln(-6.3, -13.1, 6.3, -13.1, white, 0.55, 0.24);
-    if (a % 180 !== 0 && v !== 4) path('M-2 -4L.4 -6.5L2.8 -4', 'none', color, 1.85);
+    if (a % 180 !== 0 && v !== 4) {
+      path('M-2.7 -4L0 -6.8L2.7 -4', 'none', color, 4.4, 0.14);
+      path('M-2.7 -4L0 -6.8L2.7 -4', 'none', color, 1.95);
+    } else if (v !== 4) {
+      for (const x of [-4.5, 0, 4.5]) cir(x, -12.5, 0.9, 'fff1dd', 0.52);
+    }
     end();
   }
   end();
@@ -422,31 +453,34 @@ function chip(x, y, w, h, r) {
   shadow(x, y, w, h, r, 0.55);
   box(x, y, w, h, r, '@hud', 0.975, white, 0.45);
 }
-chip(7, 6, 126, 29, 14.5);
-g(24, 20);
-path('M0 8Q-7 1 -7 -2A7 7 0 1 1 7 -2Q7 1 0 8Z', '5ff5c9');
-cir(0, -2, 2.8, ink);
-end();
-label(38, 25.3, 'Midtown', 15, white, 700);
-chip(155, 6, 276, 29, 14.5);
-g(173, 20.5);
-cir(0, 0, 6.9, 'none', 1, '9cd8ff', 1.5);
-path('M0 -4V0L3 2', 'none', '9cd8ff', 1.6);
-end();
+function hud(name) {
+  chip(7, 6, 126, 29, 14.5);
+  g(24, 20);
+  path('M0 8Q-7 1 -7 -2A7 7 0 1 1 7 -2Q7 1 0 8Z', '5ff5c9');
+  cir(0, -2, 2.8, ink);
+  end();
+  label(38, 25.3, name, 15, white, 700);
+  chip(155, 6, 276, 29, 14.5);
+  g(173, 20.5);
+  cir(0, 0, 6.9, 'none', 1, '9cd8ff', 1.5);
+  path('M0 -4V0L3 2', 'none', '9cd8ff', 1.6);
+  end();
 
-for (let x of [237, 323]) ln(x, 14, x, 27, 'a9bad1', 0.7, 0.42);
-g(260, 20);
-path('M-9 3V0L-6 -1L-3 -5H3L6 -1L9 0V3Z', 'ffcc68', 'ffcc68', 1.5);
-for (let x of [-5, 5]) cir(x, 3, 2.1, 'ffcf71', 1, navy, 1);
-end();
+  for (let x of [237, 323]) ln(x, 14, x, 27, 'a9bad1', 0.7, 0.42);
+  g(260, 20);
+  path('M-9 3V0L-6 -1L-3 -5H3L6 -1L9 0V3Z', 'ffcc68', 'ffcc68', 1.5);
+  for (let x of [-5, 5]) cir(x, 3, 2.1, 'ffcf71', 1, navy, 1);
+  end();
 
-g(341, 20.4);
-path('M-5 3L-2 -1L1 1L6 -4', 'none', '52f5bb', 2);
-end();
-label(399, 24.4, 'flow', 11.2, 'bcd3da', 500);
-chip(443, 6, 30, 29, 14.5);
-ln(455, 16, 455, 25, white, 2.8);
-ln(461, 16, 461, 25, white, 2.8);
+  g(341, 20.4);
+  path('M-5 3L-2 -1L1 1L6 -4', 'none', '52f5bb', 2);
+  end();
+  label(399, 24.4, 'flow', 11.2, 'bcd3da', 500);
+  chip(443, 6, 30, 29, 14.5);
+  ln(455, 16, 455, 25, white, 2.8);
+  ln(461, 16, 461, 25, white, 2.8);
+}
+hud('Midtown');
 
 const background = svg;
 function start(w, h) {
@@ -510,7 +544,10 @@ function button(x, y, w, h, t, primary = false) {
   svg = background;
   await bake('city', 480, 272);
   const headings = 32;
-  const paints = ['w', 'b', 'y', 'r', 'm', 'v'];
+  start(18, 44);
+  boat(9, 14, 0, 0.91);
+  await bake('ferry', 18, 44, 0x1687a9);
+  const paints = ['w', 'b', 'y', 'r', 'm', 'v', 'bus', 'van'];
   start(20 * paints.length, 20 * headings);
   for (let i = 0; i < headings; i++)
     paints.forEach((paint, j) => car(j * 20 + 10, i * 20 + 10, (360 * i) / headings, paint));
@@ -557,27 +594,7 @@ function button(x, y, w, h, t, primary = false) {
   start(26, 20);
   box(1, 1, 24, 18, 8, '12233b', 1, 'ffc457', 1.8);
   await bake('backlog', 26, 20);
-  start(302, 202);
-  box(1, 1, 300, 200, 20, '@hud', 1, '8fb9c5', 1);
-  centered(151, 36, 'Midtown paused', 22);
-  centered(151, 59, 'Tap a junction to switch the lights', 12.7, 'b9dae9', 500);
-  label(22, 99, 'Sound', 14);
-  for (let i = 0; i < 4; i++) box(92 + i * 48, 76, 42, 30, 14, '355169');
-  for (let i = 0; i < 4; i++) centered(113 + i * 48, 96, ['Off', '1', '2', '3'][i], 13);
-  // Best score digits are centered at x=178, rows 111..128.
-  centered(107, 125, 'Best', 13, 'c7e1ef');
-  button(18, 134, 115, 44, 'Restart');
-  button(141, 134, 143, 44, 'Resume', true);
-  await bake('pausePanel', 302, 202);
-  start(302, 202);
-  box(1, 1, 300, 200, 20, '@hud', 1, '8fb9c5', 1);
-  centered(151, 39, 'Gridlock', 24, 'ffab78');
-  // Reserve rows 88..105 under each heading for the score digits.
-  centered(55, 77, 'Trips', 14, 'c7e1ef');
-  centered(151, 77, 'Score', 14, 'c7e1ef');
-  centered(247, 77, 'Best', 14, 'c7e1ef');
-  button(51, 134, 200, 44, 'Try again', true);
-  await bake('endPanel', 302, 202);
+  await require('./menus')({start,add,box,centered,label,button,bake});
   fs.mkdirSync('src/graphics', { recursive: true });
   fs.writeFileSync('src/graphics/Art.h', output);
 })().catch((e) => {

@@ -72,9 +72,12 @@ void Game::spawn(int lane, int distance, int next, uint32_t scheduled) {
     id ^= id >> 16;
     id *= 0x7feb352du;
     const uint8_t cruise = 41 + (id>>8)%17;
-    cars_[count_] = {uint8_t(lane), uint8_t(next), uint8_t(id%6), cruise, false,
+    // Mix the paint independently of routing. The last two sprites are
+    // compact buses and delivery trucks, each with the same lane footprint.
+    const unsigned paint = (id ^ (id>>12)) % 16;
+    cars_[count_] = {uint8_t(lane), uint8_t(next), uint8_t(paint<14?id%6:paint-8), cruise, false,
                      uint16_t((serial<<4) | uint32_t(lane)),
-                     planRoute(lane,next,id,scheduled), 0, false};
+                     planRoute(lane,next,id,scheduled), 0, false, tick_-scheduled};
     motion_[count_++] = {distance, cruise, Far, cruise};
 }
 
@@ -205,7 +208,10 @@ void Game::step() {
             progressed = true;
             continue;
         }
-        if (!m.speed) ++waiting_;
+        if (!m.speed) {
+            ++waiting_;
+            if (++c.stopped>worstStop_) worstStop_=c.stopped;
+        } else c.stopped=0;
         tail[c.lane] = smaller(tail[c.lane],m.pos);
         cars_[kept] = c;
         motion_[kept++] = m;
@@ -225,10 +231,13 @@ void Game::step() {
             road.oldest = nextArrival(lane,road.oldest);
             --road.pending;
         }
+        if (road.pending && tick_-road.oldest+1>worstStop_)
+            worstStop_=tick_-road.oldest+1;
         pending += road.pending;
     }
     waiting_ += pending;
     delayTicks_ += waiting_;
+    vehicleTicks_ += count_+pending;
     Sample& old = history_[tick_ % 200];
     movingSum_ -= old.moving;
     totalSum_ -= old.total;
@@ -293,6 +302,8 @@ void Game::snapshot(Frame& out) const {
     out.flow = totalSum_ ? int((movingSum_*100+totalSum_/2)/totalSum_) : 100;
     const int points = int(100*trips_) - int(delayTicks_/Hz);
     out.score = points>0 ? points : 0;
+    out.longestWait = (worstStop_+Hz-1)/Hz;
+    out.roundFlow = vehicleTicks_ ? uint32_t(((vehicleTicks_-delayTicks_)*100+vehicleTicks_/2)/vehicleTicks_) : 100;
     out.over = over_;
     out.countdown = blockedTicks_>=Grace ? (Grace+Warning-blockedTicks_+Hz-1)/Hz : 0;
     for (int i=0; i<9; ++i) out.signals[i] = signals_[i].phase;
@@ -310,12 +321,12 @@ void Game::snapshot(Frame& out) const {
 }
 
 bool Game::valid() const {
-    if (wrongExit_ || count_<0 || count_>128 || movingSum_>totalSum_) return false;
+    if (wrongExit_ || delayTicks_>vehicleTicks_ || count_<0 || count_>128 || movingSum_>totalSum_) return false;
     uint32_t used[9] = {};
     for (int i=0; i<count_; ++i) {
         const Car& c = cars_[i];
         const int lane = c.lane, pos = motion_[i].pos;
-        if (lane>=12 || c.next>3 || c.leg>c.route.length || c.route.length>5 ||
+        if (c.color>=8 || lane>=12 || c.next>3 || c.leg>c.route.length || c.route.length>5 ||
             (c.next==3)!=(c.leg==c.route.length)) return false;
         for (int k=0; k<i; ++k) {
             if (lane!=cars_[k].lane || c.next!=cars_[k].next) continue;
@@ -521,7 +532,7 @@ bool gridlockTest() {
         test.snapshot(report);
         uint32_t queued=0;
         for (uint8_t n : report.hidden) queued+=n;
-        if (!report.over || !warned || !queued || queued>report.waiting || test.tap(0))
+        if (!report.over || !report.longestWait || report.roundFlow>=100 || !warned || !queued || queued>report.waiting || test.tap(0))
             return false;
         if (pass && (report.tick!=ending || report.score!=score)) return false;
         ending=report.tick;

@@ -60,4 +60,5 @@ int main(int argc,char**argv) {
         g.snapshot(f);
         printf("%u,%d,%u,%u,%d,%u,%d,%d,%d\n",seed,p,f.tick,f.trips,f.score,f.waiting,taps,peak,moving);
     }
+    return 0;
 }

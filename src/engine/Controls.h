@@ -1,7 +1,10 @@
 #pragma once
 #include "Game.h"
 
-enum class Mode : uint8_t { Ready, Running, Paused, Finished };
+enum class Mode : uint8_t { Ready, Running, Paused, Finished, Title };
+inline int rating(int score) {
+    return score>=18000 ? 2 : score>=8000 ? 1 : 0;
+}
 struct Screen {
     Frame frame;
     Mode mode;

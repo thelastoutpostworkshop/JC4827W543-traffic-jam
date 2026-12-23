@@ -33,15 +33,20 @@ void restart() {
 }
 
 void handle(Point p) {
-    if (state.mode == Mode::Finished) {
-        if (p.x >= 135 && p.x < 345 && p.y >= 160 && p.y < 222) restart();
-    } else if (state.mode == Mode::Paused) {
-        if (p.y >= 104 && p.y < 152 && p.x >= 178 && p.x < 370) {
-            state.volume = (p.x - 178) / 48;
-        } else if (p.y >= 160 && p.y < 222) {
-            if (p.x >= 103 && p.x < 226) restart();
-            else if (p.x >= 226 && p.x < 380)
-                state.mode = state.frame.tick ? Mode::Running : Mode::Ready;
+    if (state.mode==Mode::Title) {
+        if (p.y>=68 && p.y<264 && p.x>=12 && p.x<240) restart();
+    } else if (state.mode==Mode::Finished) {
+        if (p.y>=177 && p.y<246 && p.x>=72 && p.x<408) {
+            if (p.x<240) state.mode=Mode::Title;
+            else restart();
+        }
+    } else if (state.mode==Mode::Paused) {
+        if (p.y>=94 && p.y<142 && p.x>=178 && p.x<370) {
+            state.volume=(p.x-178)/48;
+        } else if (p.y>=170 && p.y<231 && p.x>=72 && p.x<408) {
+            if (p.x<180) state.mode=Mode::Title;
+            else if (p.x<288) restart();
+            else state.mode=state.frame.tick ? Mode::Running : Mode::Ready;
         }
     } else if (p.y < 43 && p.x >= 433) {
         state.mode = Mode::Paused;
@@ -122,7 +127,7 @@ void replay(int i) {
     if(i==0) {
         ++run;
         cases=failed=0;
-        Serial.printf("BEGIN build=midtown-5 suite=4 run=%u seed=%u\n",run,Seed);
+        Serial.printf("BEGIN build=midtown-6 suite=5 run=%u seed=%u\n",run,Seed);
         restart();
         state.volume=0;
         state.healthy=true;
@@ -136,6 +141,12 @@ void replay(int i) {
         check("green-wave",waveTest());
         check("gridlock",gridlockTest());
         strategies();
+        state.mode=Mode::Title;
+        click(10,30);
+        check("title",state.mode==Mode::Title);
+        click(100,116);
+        check("choose",state.mode==Mode::Ready && !state.frame.tick);
+        check("medals",rating(0)==0 && rating(7999)==0 && rating(8000)==1 && rating(18000)==2);
         check("mapping",junction({53,42})==0 && junction({52,42})==-1 &&
               junction({101,66})==-1 && junction({455,110})==-1);
     }
@@ -152,13 +163,13 @@ void replay(int i) {
     if(i==78) check("all-nine",state.taps==9);
     if(i==85) {savedTick=state.frame.tick;click(457,21);}
     if(i==90) {check("paused",state.mode==Mode::Paused && state.frame.tick==savedTick);click(256,128);}
-    if(i==93) {check("sound-level",state.volume==1);click(201,128);click(290,185);}
+    if(i==93) {check("sound-level",state.volume==1);click(201,128);click(342,194);}
     if(i==100) check("resume",state.mode==Mode::Running && state.frame.tick>savedTick && !state.volume);
     if(i==139) {
         check("visible-turns",state.frame.leftTurns+state.frame.rightTurns>0);
         check("invariants",state.healthy && game.valid());
         click(456,20);
-        click(159,188);
+        click(228,194);
     }
     if(i==142) {
         check("restart",state.frame.tick==0 && !state.taps && state.mode==Mode::Ready);
@@ -169,7 +180,7 @@ void replay(int i) {
     }
     if(i==195) {
         check("peak-run",state.frame.tick==53 && state.healthy && game.valid());
-        Serial.printf("END build=midtown-5 run=%u expected=27 cases=%d passed=%d failed=%d\n",
+        Serial.printf("END build=midtown-6 run=%u expected=30 cases=%d passed=%d failed=%d\n",
                       run,cases,cases-failed,failed);
     }
 }
@@ -189,7 +200,7 @@ void simulate(void*) {
         const uint32_t start=micros();
         if(state.mode==Mode::Running) game.step();
         game.snapshot(state.frame);
-        if(state.frame.over) {
+        if(state.mode==Mode::Running && state.frame.over) {
             state.mode=Mode::Finished;
             if(state.frame.score>state.best) state.best=state.frame.score;
         }
@@ -253,6 +264,7 @@ void updateView() {
         if(view.best>settings.getInt("best",0)) settings.putInt("best",view.best);
 #endif
     }
+    else if(old==Mode::Title && view.mode==Mode::Ready) Board::cue(1);
     else if(!countdown && view.frame.countdown>0) Board::cue(2);
     else if(view.taps>taps) Board::cue(1);
 }
@@ -264,7 +276,7 @@ void startTrafficJam() {
     // Drop diagnostics under backpressure instead of stalling either core.
     Serial.setTxTimeoutMs(0);
     delay(250);
-    Serial.printf("Traffic Jam | Midtown 5 | test=%d\n",TJ_TEST);
+    Serial.printf("Traffic Jam | Midtown 6 | test=%d\n",TJ_TEST);
     if (!Board::begin() || !Renderer::begin()) return;
     snapshots=xQueueCreate(1,sizeof(Screen));
     commands=xQueueCreate(16,sizeof(Point));
@@ -282,6 +294,7 @@ void startTrafficJam() {
     state.volume=savedLevel;
     state.healthy=true;
     restart();
+    state.mode=Mode::Title;
     view=state;
     started=xTaskCreatePinnedToCore(simulate,"traffic",8192,nullptr,2,nullptr,0)==pdPASS;
 }

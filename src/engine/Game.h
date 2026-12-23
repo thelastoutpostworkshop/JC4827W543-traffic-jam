@@ -20,6 +20,7 @@ struct Frame {
     uint8_t hidden[12]; // Waiting beyond a map edge or behind the status bar.
     uint32_t tick, trips, waiting, leftTurns, rightTurns;
     int flow, score, countdown;
+    uint32_t longestWait, roundFlow;  // Seconds stopped, whole-round moving percentage.
     bool over, overloaded;
 };
 
@@ -42,6 +43,7 @@ private:
         Route route;
         uint8_t leg;
         bool braking;
+        uint32_t stopped;
         uint8_t outgoing() const { return route.lanes[leg]; }
         int bend() const {
             if (leg >= route.length) return 0;
@@ -67,7 +69,8 @@ private:
     int count_, blockedTicks_;
     uint32_t tick_, trips_, waiting_, seed_, rng_, movingSum_, totalSum_;
     uint32_t leftTurns_, rightTurns_;
-    uint64_t delayTicks_;
+    uint64_t delayTicks_, vehicleTicks_;
+    uint32_t worstStop_;
     bool over_, wrongExit_;
     uint32_t randomWord();
     uint32_t nextArrival(int lane, uint32_t scheduled) const;

@@ -79,6 +79,37 @@ void interpolate(const Frame& f, uint32_t stamp) {
     tickStamp = stamp;
 }
 
+// Recompose and invalidate only the two exposed river channels. Bound the
+// wake and hull together so the boat disappears underneath each bridge.
+void water(uint32_t tick, bool full) {
+    static int previousY=-100;
+    static uint32_t phase=0;
+    const int y=272-int((tick/2)%316);
+    const uint32_t wave=tick/5;
+    for (int top=85;top<=169;top+=84) {
+        const int bottom=top+46;
+        if (previousY!=y || phase!=wave || full) mark(414,top,66,46);
+        if (!restoreAll) blit(414,top,66,46,map+top*Width+414,Width,false);
+        for (int k=0;k<7;++k) {
+            const int xx=416+(k*41+int(wave%60))%60;
+            const int yy=top+3+(k*11)%40;
+            image[yy*Width+xx]=0x3d58;
+            image[yy*Width+xx+1]=0x65fa;
+            image[yy*Width+xx+2]=0x3537;
+        }
+        const int start=max(top,y), stop=min(bottom,y+44);
+        if (start<stop) blit(440,start,18,stop-start,ferry+(start-y)*18,18);
+    }
+    if (phase!=wave || full) mark(278,100,17,17);
+    // A glint rotates around the Midtown fountain.
+    constexpr int glint[][2]={{7,0},{5,5},{0,7},{-5,5},{-7,0},{-5,-5},{0,-7},{5,-5}};
+    blit(278,100,17,17,map+100*Width+278,Width,false);
+    const auto& p=glint[wave%8];
+    image[(108+p[1])*Width+286+p[0]]=0xffff;
+    previousY=y;
+    phase=wave;
+}
+
 void restore(int x, int y) {
     const int left = x<10 ? 0 : x-10, top = y<10 ? 0 : y-10;
     if (left<Width && top<Height)
@@ -88,7 +119,7 @@ void restore(int x, int y) {
 
 bool begin() {
     static_assert(sizeof(city)==Width*Height*sizeof(uint16_t));
-    static_assert(sizeof(cars)==120*640*sizeof(uint16_t));
+    static_assert(sizeof(cars)==160*640*sizeof(uint16_t));
     static_assert(sizeof(indicators)==40*640*sizeof(uint16_t));
     static_assert(sizeof(brakes)==20*640*sizeof(uint16_t));
     image = static_cast<uint16_t*>(heap_caps_malloc(sizeof(city),MALLOC_CAP_SPIRAM));
@@ -109,9 +140,16 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     static uint32_t oldTrips=0, oldSeconds=0;
     changed = {};
     changed.full = lastMode != int(s.mode);
+    if (s.mode==Mode::Title) {
+        lastMode=int(s.mode);
+        restoreAll=true;
+        oldCount=0;
+        if (changed.full) tj_copy(image,titleScreen,Width*Height);
+        return image;
+    }
     if (!changed.full && s.mode!=Mode::Running && lastLevel==s.volume &&
         lastHighlight==highlight && f.tick==last.tick) return image;
-    if (lastLevel!=s.volume && s.mode==Mode::Paused) mark(175,138,200,12);
+    if (lastLevel!=s.volume && s.mode==Mode::Paused) mark(175,134,200,8);
     if (lastCountdown!=f.countdown || (f.countdown && f.overloaded!=oldOverload))
         mark(140,170,200,32);
     oldOverload=f.overloaded;
@@ -128,6 +166,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         for (int i=0; i<oldCount; ++i) restore(previous[i].x,previous[i].y);
         tj_copy(image,map,38*Width);
     }
+    water(f.tick,changed.full);
     // Badges sit beside entrances, off the roadway. Clear their previous
     // footprints before composing cars in case a queue has drained.
     constexpr int bx[12] = {14,14,14,52,193,334,465,465,465,102,243,384};
@@ -148,7 +187,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         blit(cx-15,cy-15,30,30,signals+30*f.signals[j],150);
         if (j==highlight) {
             for (int x=-9;x<=9;++x)
-                for (int side : {-1,1}) image[(cy+side*16)*Width+cx+x]=0xffff;
+                for (int side=-1;side<=1;side+=2) image[(cy+side*16)*Width+cx+x]=0xffff;
         }
     }
     lastHighlight=highlight;
@@ -174,7 +213,7 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
         }
         old = {int16_t(x),int16_t(y),car.id,heading,lamps};
         if (x<=-10 || x>=Width+10 || y<=28 || y>=Height+10) continue;
-        blit(x-10,y-10,20,20,cars+heading*120*20+car.color*20,120,true,38);
+        blit(x-10,y-10,20,20,cars+heading*160*20+car.color*20,160,true,38);
         if (lamps&4) blit(x-10,y-10,20,20,brakes+heading*20*20,20,true,38);
         if (lamps&3) {
             const auto* lights = indicators+heading*40*20+((lamps&2) ? 20 : 0);
@@ -199,14 +238,21 @@ const uint16_t* paint(const Screen& s, int highlight, uint32_t now) {
     if (s.mode==Mode::Ready) {
         blit(127,169,226,32,hint,226);
     } else if (s.mode==Mode::Paused) {
-        blit(89,35,302,202,pausePanel,302);
-        number(267,146,s.best,true);
-        for(int i=0;i<24;++i)image[145*Width+190+48*s.volume+i]=0x6fb9;
+        blit(64,31,352,210,pausePanel,352);
+        number(268,144,s.best,true);
+        for (int y=136;y<139;++y)
+            for (int i=0;i<24;++i) image[y*Width+190+48*s.volume+i]=0x6fb9;
     } else if (s.mode==Mode::Finished) {
-        blit(89,35,302,202,endPanel,302);
-        number(144,123,int(f.trips),true);
-        number(240,123,f.score,true);
-        number(336,123,s.best,true);
+        blit(64,21,352,230,endPanel,352);
+        blit(283,35,112,32,ratingBadges+rating(f.score)*112*32,112);
+        number(131,98,int(f.trips),true);
+        number(240,98,f.score,true);
+        number(349,98,s.best,true);
+        snprintf(tmp,sizeof(tmp),"%02u:%02u",unsigned((f.tick/1200)%100),unsigned((f.tick/20)%60));
+        text(111,151,tmp);
+        snprintf(tmp,sizeof(tmp),"%u%%",unsigned(f.roundFlow));
+        text(240-int(strlen(tmp))*9/2,151,tmp);
+        number(349,151,f.longestWait);
     } else if (f.countdown>0) {
         blit(140,170,200,32,f.overloaded ? overload : warning,200);
         number(251,177,f.countdown);

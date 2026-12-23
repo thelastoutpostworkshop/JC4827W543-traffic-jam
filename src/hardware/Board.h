@@ -19,6 +19,7 @@ uint32_t present(const uint16_t* pixels,const uint32_t* rows);
 // 1 tap, 2 warning, 3 game over, 4 dispatch, 5 success, 6 missed deadline,
 // 7 collision / closure, 8 road reopened.
 void cue(uint8_t id);
+void intro(bool playing); // One pass per start. Stop fades in one audio block.
 // 0 stop, 1 ambulance, 2 fire, 3 police. Proximity runs from 0 (far) to 255.
 // Rain intensity is 0 (dry) to 32 (heavy). Pass zero for both on pause.
 void siren(uint8_t kind, uint8_t proximity, uint8_t rain=0);

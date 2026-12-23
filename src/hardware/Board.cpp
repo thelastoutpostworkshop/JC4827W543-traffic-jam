@@ -1,4 +1,5 @@
 #include "Board.h"
+#include "StreetVoice.h"
 #include "../graphics/Transfer.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -78,10 +79,11 @@ TaskHandle_t player = nullptr;
 // Only the presentation task writes these controls. Publish them as a
 // single word so the audio task cannot see a new vehicle with the old range.
 uint8_t level=1, vehicle=0, distanceGain=0, rainfall=0;
+bool introPlaying=false;
 std::atomic<uint32_t> parameters{1};
 void publishAudio() {
   parameters.store(level | (uint32_t(vehicle)<<8) | (uint32_t(distanceGain)<<16) |
-                   (uint32_t(rainfall)<<24));
+                   (uint32_t(rainfall)<<24) | (uint32_t(introPlaying)<<31));
   if (player) xTaskNotify(player,1u,eSetBits);
 }
 
@@ -216,36 +218,50 @@ void playSounds(void *) {
   int16_t samples[Block*2];
   SirenVoice voice;
   RainVoice rain;
+  static_assert(StreetVoice::Frames==Block);
+  StreetVoice street;
+  bool wanted=false;
   const Sound* sound=nullptr;
   uint32_t pending=0;
   int block=0, peak=0;
   uint8_t kind=0, proximity=0, wet=0;
   for (;;) {
-    const bool busy=sound || pending || kind || voice.gain || wet || rain.gain;
+    const bool busy=street.active() || sound || pending || kind || voice.gain || wet || rain.gain;
     uint32_t events;
     if (xTaskNotifyWait(0,UINT32_MAX,&events,busy ? 0 : portMAX_DELAY)) {
       const uint32_t params=parameters.load();
       peak=Amplitude[params&0xff];
       kind=(params>>8)&0xff;
       proximity=(params>>16)&0xff;
-      wet=params>>24;
+      wet=(params>>24)&0x7f;
+      const bool introRequested=(params>>31)!=0;
+      if (introRequested && !wanted && peak) {
+        street.start();
+        sound=nullptr;
+        pending=0;
+      }
+      wanted=introRequested;
       pending|=events&~1u;
       if (!peak) {
         sound=nullptr;
+        street={};
         pending=kind=wet=0;
         voice={};
         rain.gain=0;
         continue;
       }
     }
-    if (!sound && pending) {
+    const bool introBlock=street.active();
+    if (!introBlock && !sound && pending) {
       const auto id=takeCue(pending);
       if (id) sound=&Sounds[id-1];
       block=0;
     }
-    if (!sound && !kind && !voice.gain && !wet && !rain.gain) continue;
+    if (!introBlock && !sound && !kind && !voice.gain && !wet && !rain.gain) continue;
     const bool foreground=sound!=nullptr;
-    if (sound) {
+    if (introBlock) {
+      street.render(samples,peak,!wanted);
+    } else if (sound) {
       const int note=block/sound->blocksPerNote;
       const int first=block%sound->blocksPerNote*Block;
       renderBlock(samples,*sound,note,first,peak);
@@ -260,10 +276,14 @@ void playSounds(void *) {
     size_t sent=0;
     if (i2s_channel_write(speaker,samples,sizeof(samples),&sent,50)!=ESP_OK ||
         sent!=sizeof(samples)) {
+      if (introBlock) Serial.println("[intro] I2S write failed");
+      street={};
       sound=nullptr;
       pending=kind=wet=0;
       voice={};
       rain.gain=0;
+    } else if (introBlock && !street.active()) {
+      Serial.printf("[intro] %s\n",wanted ? "played 384000 frames" : "stopped");
     }
   }
 }
@@ -429,6 +449,12 @@ uint32_t present(const uint16_t* pixels,const uint32_t* rows) {
     xSemaphoreGive(available);
   }
   return elapsed;
+}
+
+void intro(bool playing) {
+  if (playing==introPlaying) return;
+  introPlaying=playing;
+  publishAudio();
 }
 
 void cue(uint8_t id) {

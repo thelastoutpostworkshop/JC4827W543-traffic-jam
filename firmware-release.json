@@ -2,7 +2,7 @@
   "id": "traffic-jam",
   "name": "Traffic Jam",
   "category": "Games",
-  "description": "Time the lights in Midtown, Montréal and Paris to clear traffic and guide emergency vehicles through the city. Requires the JC4827W543C with GT911 capacitive touch and 8 MiB OPI PSRAM.",
+  "description": "Time the lights in Midtown, Montréal and Paris to clear traffic and guide emergency vehicles through the city. Choose the firmware that matches your JC4827W543 touch controller.",
   "repository": "thelastoutpostworkshop/JC4827W543-traffic-jam",
   "board": {
     "id": "jc4827w543",
@@ -11,7 +11,6 @@
     "flashBytes": 4194304,
     "psram": "OPI",
     "display": "NV3041A",
-    "touch": "GT911",
     "fqbn": "esp32:esp32:esp32s3",
     "options": {
       "FlashSize": "4M",
@@ -32,18 +31,38 @@
     }
   },
   "preferredVariantId": "jc4827w543c",
-  "boardChoicesConfirmedFor": ["jc4827w543c"],
+  "boardChoicesConfirmedFor": [
+    "jc4827w543c",
+    "jc4827w543r"
+  ],
   "variants": [
     {
       "id": "jc4827w543c",
       "label": "JC4827W543C — NV3041A display, GT911 capacitive touch",
-      "identifyBy": "Check for JC4827W543C with GT911 capacitive touch. ⚠ On AliExpress, select “IPS Capacitive touch” under “Color”. The “IPS Resistive touch” option is incompatible.",
+      "identifyBy": "Look for JC4827W543C with GT911 capacitive touch. On AliExpress, choose “IPS Capacitive touch” under “Color”.",
       "board": {
         "model": "JC4827W543C",
         "touchType": "Capacitive",
-        "psramBytes": 8388608
+        "psramBytes": 8388608,
+        "touch": "GT911"
       },
       "profile": "midtown",
+      "buyLinks": {
+        "aliexpress": "https://s.click.aliexpress.com/e/_oEHbBud"
+      }
+    },
+    {
+      "id": "jc4827w543r",
+      "label": "JC4827W543R — NV3041A display, XPT2046 resistive touch",
+      "identifyBy": "Look for JC4827W543R with XPT2046 resistive touch. On AliExpress, choose “IPS Resistive touch” under “Color”.",
+      "board": {
+        "model": "JC4827W543R",
+        "touchType": "Resistive",
+        "psramBytes": 8388608,
+        "touch": "XPT2046"
+      },
+      "profile": "midtown-resistive",
+      "buildProperty": "compiler.cpp.extra_flags=-DTJ_TEST=0 -DTJ_RESISTIVE=1",
       "buyLinks": {
         "aliexpress": "https://s.click.aliexpress.com/e/_oEHbBud"
       }
@@ -59,10 +78,10 @@
   ],
   "appFile": "traffic-jam.bin",
   "screenshot": "docs/cities.png",
-  "changelog": "RELEASE.md",
-  "notesSection": "What's new",
   "include": [
     "LICENSE",
     "THIRD_PARTY.md"
-  ]
+  ],
+  "notesVersion": "1.0.0",
+  "notes": "Traffic Jam 1.0.0 now includes separate builds for the JC4827W543R with XPT2046 resistive touch and the JC4827W543C with GT911 capacitive touch. Choose the board that matches your display. Both builds include Midtown, Montréal and Paris, the interactive tutorial, emergency calls, weather and saved city records.\n\nOn the resistive board, try the default settings first. If taps miss their targets, hold the screen while pressing and releasing Reset. When Touch calibration appears, lift your finger and press each of the four targets until it fills. The board saves a successful calibration for future games.\n\nThe resistive driver has passed simulated touch tests. Physical verification on the JC4827W543R is still pending."
 }

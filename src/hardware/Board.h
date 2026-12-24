@@ -3,11 +3,11 @@
 #include <stdint.h>
 
 namespace Board {
-// Initialize the JC4827W543C. Serial must already be running.
-// Display and capacitive touch are required. Audio is optional.
+// Initialize the selected JC4827W543 variant with Serial already running.
+// Display and touch are required. Audio is optional.
 bool begin();
 
-// Return the current contact state, including between GT911 reports.
+// Return the current contact state, including between controller polls.
 // Coordinates are valid while down, in landscape screen pixels.
 bool touch(int16_t &x, int16_t &y);
 

@@ -8,8 +8,12 @@
 
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
+#if TJ_RESISTIVE
+#include "ResistiveTouch.h"
+#else
 #include <TAMC_GT911.h>
 #include <Wire.h>
+#endif
 #include <driver/i2s_std.h>
 #include <freertos/task.h>
 #include <math.h>
@@ -20,9 +24,11 @@ namespace {
 constexpr int Width = 480, Height = 272, Backlight = 1;
 Arduino_ESP32QSPI qspi(45 /* CS */, 47 /* SCK */, 21, 48, 40, 39 /* D0..D3 */);
 Arduino_NV3041A lcd(&qspi, GFX_NOT_DEFINED, 0 /* landscape */, true /* IPS */);
-TAMC_GT911 digitizer(8 /* SDA */, 4 /* SCL */, 3 /* INT */, 38 /* RST */, Width, Height);
 bool displayReady = false;
 bool touchReady = false;
+
+#if !TJ_RESISTIVE
+TAMC_GT911 digitizer(8 /* SDA */, 4 /* SCL */, 3 /* INT */, 38 /* RST */, Width, Height);
 
 bool readGT911(uint16_t reg, uint8_t *out, size_t size) {
   Wire.beginTransmission(GT911_ADDR1);
@@ -48,6 +54,8 @@ bool startTouch() {
   }
   return false;
 }
+
+#endif
 
 // The NS4168 plays one channel. Send the same samples to both slots.
 constexpr int SampleRate = 48000;
@@ -360,7 +368,11 @@ bool startDisplayTask() {
 }  // namespace
 
 bool begin() {
+#if TJ_RESISTIVE
+  Serial.printf("[board] JC4827W543R flash=%lu PSRAM=%lu heap=%lu bytes\n",
+#else
   Serial.printf("[board] JC4827W543C flash=%lu PSRAM=%lu heap=%lu bytes\n",
+#endif
                 (unsigned long)ESP.getFlashChipSize(), (unsigned long)ESP.getPsramSize(),
                 (unsigned long)ESP.getFreeHeap());
   pinMode(Backlight, OUTPUT);
@@ -373,6 +385,17 @@ bool begin() {
   lcd.fillScreen(0);
   digitalWrite(Backlight, HIGH);
   Serial.println("[display] NV3041A 480x272 RGB565 QSPI 32 MHz");
+#if TJ_RESISTIVE
+  touchReady = Resistive::begin(lcd);
+  if (!touchReady) {
+    Serial.println("[touch] XPT2046 SPI initialization failed");
+    lcd.setCursor(20,110);
+    lcd.setTextColor(0xffff);
+    lcd.setTextSize(2);
+    lcd.println("XPT2046 SPI unavailable");
+    return false;
+  }
+#else
   touchReady = startTouch();
   if (!touchReady) {
     Serial.println("[touch] GT911 unavailable at 0x5D");
@@ -383,6 +406,7 @@ bool begin() {
     return false;
   }
   Serial.println("[touch] GT911 detected at 0x5D");
+#endif
   if (!startDisplayTask()) {
     Serial.println("[display] could not start transfer task");
     return false;
@@ -394,6 +418,9 @@ bool begin() {
 
 bool touch(int16_t &x, int16_t &y) {
   if (!touchReady) return false;
+#if TJ_RESISTIVE
+  return Resistive::read(x,y);
+#else
   static uint32_t lastPoll = 0;
   static int16_t px = 0, py = 0;
   static int errors = 0;
@@ -429,6 +456,7 @@ bool touch(int16_t &x, int16_t &y) {
     y = py;
   }
   return down;
+#endif
 }
 
 uint32_t present(const uint16_t* pixels,const uint32_t* rows) {

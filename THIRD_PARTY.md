@@ -5,6 +5,7 @@ The [MIT license](LICENSE) covers the original Traffic Jam software and document
 | Component | Use in Traffic Jam | License or notice |
 | --- | --- | --- |
 | [GFX Library for Arduino 1.7.0](https://github.com/moononournation/Arduino_GFX) | NV3041A display and QSPI interface | [BSD](#display-library) |
+| [XPT2046_Touchscreen 1.4.0](https://github.com/PaulStoffregen/XPT2046_Touchscreen/tree/v1.4) | Resistive touch | [MIT](#resistive-touch-library) |
 | [TAMC_GT911 1.0.2](https://github.com/tamctec/gt911-arduino) | Capacitive touch | [Apache 2.0](#apache-license) |
 | [Arduino-ESP32 3.3.12](https://github.com/espressif/arduino-esp32/tree/3.3.12) | ESP32-S3 core, USB, Wire, SPI and Preferences | [LGPL 2.1 or later](#gnu-lesser-general-public-license) and individual file notices |
 | [ESP-IDF 5.5.5](https://github.com/espressif/esp-idf/tree/b774170ff46) | Boot support, hardware drivers, I2S and nonvolatile storage | [Apache 2.0](#apache-license) and individual component notices |
@@ -20,6 +21,32 @@ The game uses its own scenery, vehicles and menu artwork. The artwork tools rast
 Arduino-ESP32 includes work by the Arduino Team (2005–2013), Nicholas Zambetti (2006), David A. Mellis (2008), Hernando Barragán (2009–2010), Paul Stoffregen (2011), Ivan Grokhotkov (2015) and Hristo Gochkov (2015). Espressif Systems and other contributors provide the platform and peripheral drivers. See the linked source trees for individual copyright notices and component terms.
 
 The production build uses the **midtown** profile in the project's **sketch.yaml**. The firmware manifest identifies the source revision. To rebuild from a source checkout, open the sketch in Arduino Maker Workshop and compile that profile with the listed core and libraries.
+
+## Resistive touch library
+
+The default landscape calibration values and shared SPI configuration follow [ChassaB’s July 2026 adaptation](https://github.com/thelastoutpostworkshop/JC4827W543_AnimatedGIF/issues/5#issuecomment-4910543809) for the JC4827W543R. Traffic Jam adds its own input filter and on-device calibration.
+
+```text
+Copyright (c) 2015, Paul Stoffregen, paul@pjrc.com
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice, development funding notice, and this permission
+notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
 
 ## Display library
 

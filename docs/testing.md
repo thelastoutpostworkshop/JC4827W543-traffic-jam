@@ -2,6 +2,19 @@
 
 The `midtown-test` profile runs the production traffic engine and renderer. It injects touch samples in landscape coordinates, checks the resulting state on the ESP32-S3, and reports progress over USB serial. The `midtown` play profile reads the physical GT911 and omits the test driver.
 
+## Resistive touch
+
+The `midtown-resistive` play profile sets `TJ_RESISTIVE=1`. Only that profile enables the XPT2046 on HSPI, using GPIO 12 for clock, 13 for MISO, 11 for MOSI and 38 for chip select. GPIO 10 keeps the SD slot unselected. The controller uses rotation 1. The default landscape mapping reverses both axes and swaps them. Four-point calibration can change both directions and the axis order. Only a successful fit writes the `xpt-cal1` preference.
+
+The [desktop test](../tools/resistive-test.cpp) exercises all eight orientations, clipping and invalid calibration. It round-trips every pixel using the default mapping and checks all 24 junctions for repeated taps during a hold with jitter, an outlier and a pressure dropout. It also checks volume gestures through the game’s press filter. From the sketch directory run the following with a C++17 compiler.
+
+```sh
+c++ -std=c++17 tools/resistive-test.cpp -o resistive-test
+./resistive-test
+```
+
+Physical verification on a JC4827W543R remains open. Check the startup log for `JC4827W543R` and `[touch] XPT2046`. The log confirms the bus configuration. Use a physical press to verify the controller responds. Test the four corner targets, reset to check the saved map, then tap each city card, hold a junction for a single change and drag the paused volume both ways. The GT911 replay below bypasses physical touch reads.
+
 ## Current replay
 
 Each cycle contains 91 checks. It runs fast-forward simulations first, then about 39 seconds of timed input, tutorial navigation, peak traffic, city selection, dispatch and weather. The setup steps also advance the simulation to specific weather conditions. A run is complete when `BEGIN` and `END` share the same run ID and all 91 named results are present. A case counts as passed only if it reports `PASS`.

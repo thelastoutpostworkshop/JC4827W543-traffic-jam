@@ -83,13 +83,13 @@ Queue sound events for nonblocking I²S playback. Test at low volume first. Chec
 
 | Item | Plan |
 | --- | --- |
-| Hardware | Guition JC4827W543C, capacitive touch, ESP32-S3, 4.3-inch 480 × 272 screen. Expected memory is 4 MB flash and 8 MB PSRAM. Verify both during bring-up. |
+| Hardware | Guition JC4827W543C with capacitive touch or JC4827W543R with resistive touch, ESP32-S3, 4.3-inch 480 × 272 screen. Expected memory is 4 MB flash and 8 MB PSRAM. Verify both during bring-up. |
 | Toolchain | VS Code with [Arduino Maker Workshop](https://github.com/thelastoutpostworkshop/arduino-maker-workshop) and the Arduino ESP32 core. Use the repository root as the sketch folder. |
 | Sketch | `JC4827W543-traffic-jam.ino` at the root. Organize C++, headers, and preprocessed assembly files beneath `src/` following the [Arduino sketch specification](https://docs.arduino.cc/arduino-cli/sketch-specification/). |
-| Profiles | Create play and automated-test configurations with the same board options, core, and library versions. Save the verified build profiles in `sketch.yaml`. |
+| Profiles | Use `midtown` (GT911), `midtown-test` (GT911 replay) or `midtown-resistive` (XPT2046). The play builds share the same board options, engine, artwork and Xtensa kernels. |
 | Local connection | The current Windows port is `COM8`. Discover the port again through the extension before uploading or capturing logs. |
 
-Start with the [Guition specification](https://www.guition.com/icms/upload/fb081940d6fc11f09850077a33e1404f/FTPData/UEditor/file/2026121/1768961095791/JC4827W543%20Specifications-EN.pdf#page=3), [capacitive board configuration](https://devices.esphome.io/devices/guition-jc4827543c/), and [speaker and display pin reference](https://github.com/78/xiaozhi-esp32/blob/main/main/boards/guition/jc4827w543/README.md). Check the actual revision against the NV3041A QSPI display, GT911 touch controller, and NS4168 amplifier on the P7 speaker output before fixing the pin assignments.
+Start with the [Guition specification](https://www.guition.com/icms/upload/fb081940d6fc11f09850077a33e1404f/FTPData/UEditor/file/2026121/1768961095791/JC4827W543%20Specifications-EN.pdf#page=3), [capacitive board configuration](https://devices.esphome.io/devices/guition-jc4827543c/), and [speaker and display pin reference](https://github.com/78/xiaozhi-esp32/blob/main/main/boards/guition/jc4827w543/README.md). Check the actual revision against the NV3041A QSPI display, GT911 or XPT2046 touch controller, and NS4168 amplifier on the P7 speaker output before fixing the pin assignments.
 
 ## Architecture
 
@@ -107,7 +107,7 @@ Start with the [Guition specification](https://www.guition.com/icms/upload/fb081
 | [Turn.S](src/asm/Turn.S) | Interpolate fixed-point positions on a quarter-circle for turning vehicles. |
 | `src/engine/` | C++ owns the simulation clock, game state, traffic light timing, route selection, incident scheduling, detours, demand, score and gridlock rules. |
 | `src/graphics/`, `src/cities/` | C++ loads city layouts and assets, prepares draw lists, and runs menus and the renderer. |
-| `src/hardware/` | C++ manages capacitive touch, display transfers, buffer ownership, cue generation, siren pitch and gain, and I²S output. |
+| `src/hardware/` | C++ manages GT911 input or calibrated XPT2046 input, display transfers, buffer ownership, cue generation, siren pitch and gain, and I²S output. |
 | `src/testing/` | Replay touches, run C++ reference calculations, check results, and emit serial diagnostics. |
 
 ### Calling assembly from C++

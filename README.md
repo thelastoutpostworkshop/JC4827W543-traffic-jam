@@ -2,7 +2,7 @@
 
 [Version 1.0.0 · Installation and release notes](RELEASE.md)
 
-Pick a city and control its traffic lights on the JC4827W543C. Give drivers a clear route through the next block before you release the queue behind them.
+Pick a city and control its traffic lights on the JC4827W543C or JC4827W543R. Give drivers a clear route through the next block before you release the queue behind them.
 
 ![The three city cards showing example best scores and medals from the automated replay](docs/cities.png)
 
@@ -116,16 +116,27 @@ Arrivals build over four minutes. From 01:00 to 03:00 more vehicles head east to
 
 See the [development plan](PLAN.md) for the architecture and future cities. Midtown and Montréal share junction locations. Paris uses its own [roundabout model](src/engine/Paris.cpp). The [district data](src/cities/District.h) controls the open bridges, initial lights, demand timing, medal thresholds and record keys. Montréal has ten active entrances and ten exits.
 
-## Build on the JC4827W543C
+## Choose a build for your JC4827W543
 
-Use the capacitive-touch display with 4 MB flash and 8 MB OPI PSRAM. Open this folder as the sketch in [Arduino Maker Workshop for VS Code](https://github.com/thelastoutpostworkshop/arduino-maker-workshop). Select the attached ESP32-S3 port and a [build profile](sketch.yaml). The local setup uses COM8 and 115200 baud.
+Check the touch controller before uploading. Both play profiles target the 480 × 272 IPS display with 4 MB flash and 8 MB OPI PSRAM. Open this folder as the sketch in [Arduino Maker Workshop for VS Code](https://github.com/thelastoutpostworkshop/arduino-maker-workshop). Select the attached ESP32-S3 port and a [build profile](sketch.yaml). For serial logs, use 115200 baud. The capacitive board here uses COM8. The resistive profile leaves the port unassigned.
 
 | Profile | Purpose |
 | --- | --- |
-| `midtown` | Play all three cities with the GT911 touchscreen and optional speaker. |
-| `midtown-test` | Repeat the automated tests for all three cities with scripted touches and report results over serial. Flash `midtown` again to play. |
+| `midtown` | **JC4827W543C** with GT911 capacitive touch. Default play build. |
+| `midtown-resistive` | **JC4827W543R** with XPT2046 resistive touch. Play all three cities with the same sound, gestures and game rules. |
+| `midtown-test` | Run the capacitive board replay for all three cities with scripted touches and report results over serial. Flash `midtown` again to play. |
 
-The profiles pin Arduino ESP32 3.3.12, GFX Library for Arduino 1.7.0, and TAMC_GT911 1.0.2. The project targets the ESP32-S3 Xtensa instruction set.
+All profiles use Arduino ESP32 3.3.12 and GFX Library for Arduino 1.7.0. The capacitive profiles use TAMC_GT911 1.0.2. The resistive profile uses XPT2046_Touchscreen 1.4.0. The original 1.0.0 prebuilt firmware targets the capacitive board. Build `midtown-resistive` from source for the R model.
+
+### Calibrate a resistive screen
+
+Try a normal boot first. The [touch driver](src/hardware/ResistiveTouch.cpp) starts with measurements from [ChassaB’s July 2026 adaptation](https://github.com/thelastoutpostworkshop/JC4827W543_AnimatedGIF/issues/5#issuecomment-4910543809). If your taps land in the wrong place, calibrate the panel once.
+
+1. Hold the screen down while pressing and releasing **Reset**. Keep holding until **Touch calibration** appears.
+2. Lift your finger. Press the bright target until it fills, then release. Follow the four corners in order. A blunt touchscreen stylus helps with accuracy.
+3. After **Calibration saved**, try Help and the volume slider in Pause. The board remembers your calibration across restarts. To repeat it, hold the screen through Reset again.
+
+If a target times out after 12 seconds or the readings are inconsistent, the previous calibration stays in place. See the [test notes](docs/testing.md) for coverage and the remaining physical checks.
 
 ## Inside the game
 

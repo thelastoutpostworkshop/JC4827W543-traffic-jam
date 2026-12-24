@@ -753,7 +753,7 @@ void startTrafficJam() {
 
 void updateTrafficJam() {
     if(!started) {
-        Serial.println("ERROR initialization failed. Check LCD, GT911, and OPI PSRAM.");
+        Serial.println("ERROR initialization failed. Check LCD, touch profile, and OPI PSRAM.");
         delay(1000);
         return;
     }

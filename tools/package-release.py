@@ -33,6 +33,9 @@ def segments(build, version):
             'Missing production kernels or unexpected test symbols')
     app = artifact('bin')
     marker = ('Traffic Jam | v' + version + ' | test=%d').encode()
+    # This archive and its installation notes identify the capacitive board.
+    require(b'[board] JC4827W543C flash=' in app,
+            'Expected the GT911 capacitive midtown build')
     require(marker in app and b'BEGIN build=' not in app and b'guide-practice' not in app,
             'Expected the matching midtown play build')
     table = artifact('partitions.bin')
@@ -78,7 +81,7 @@ def main():
         for path in source.namelist():
             if path.endswith('/') or (not path.startswith(('src/', 'tools/', 'docs/'))
                     and path not in {SKETCH + '.ino', 'README.md', 'PLAN.md', 'sketch.yaml',
-                                     'RELEASE.md', 'LICENSE', 'LICENSE.md', '.gitignore'}):
+                                     'RELEASE.md', 'LICENSE', 'LICENSE.md', 'THIRD_PARTY.md', '.gitignore'}):
                 continue
             data = source.read(path)
             if path.startswith('src/'):

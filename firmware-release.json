@@ -1,0 +1,51 @@
+{
+  "id": "traffic-jam",
+  "name": "Traffic Jam",
+  "category": "Games",
+  "description": "Time the lights in Midtown, Montréal and Paris to clear traffic and guide emergency vehicles through the city. Requires the JC4827W543C with GT911 capacitive touch and 8 MiB OPI PSRAM.",
+  "repository": "thelastoutpostworkshop/JC4827W543-traffic-jam",
+  "board": {
+    "id": "jc4827w543",
+    "name": "JC4827W543",
+    "chip": "ESP32-S3",
+    "flashBytes": 4194304,
+    "psram": "OPI",
+    "display": "NV3041A",
+    "touch": "GT911",
+    "fqbn": "esp32:esp32:esp32s3",
+    "options": {
+      "FlashSize": "4M",
+      "PSRAM": "opi",
+      "PartitionScheme": "huge_app",
+      "EraseFlash": "none"
+    },
+    "offsets": {
+      "bootloader": 0,
+      "partitions": 32768,
+      "boot_app0": 57344,
+      "app": 65536
+    },
+    "appBytes": 3145728,
+    "nvs": {
+      "offset": 36864,
+      "size": 20480
+    }
+  },
+  "profile": "midtown",
+  "buildProperty": "compiler.cpp.extra_flags=-DTJ_TEST=0",
+  "versionFile": "src/Version.h",
+  "versionDefine": "TJ_VERSION",
+  "marker": "Traffic Jam | v{version} | test=%d\n",
+  "forbiddenMarkers": [
+    "BEGIN build=",
+    "guide-practice"
+  ],
+  "appFile": "traffic-jam.bin",
+  "screenshot": "docs/cities.png",
+  "changelog": "RELEASE.md",
+  "notesSection": "What's new",
+  "include": [
+    "LICENSE",
+    "THIRD_PARTY.md"
+  ]
+}

@@ -31,7 +31,19 @@
       "size": 20480
     }
   },
-  "profile": "midtown",
+  "variants": [
+    {
+      "id": "jc4827w543c",
+      "label": "JC4827W543C — NV3041A display, GT911 capacitive touch",
+      "identifyBy": "Check your order for JC4827W543C with GT911 capacitive touch. The resistive-touch model is unsupported.",
+      "board": {
+        "model": "JC4827W543C",
+        "touchType": "Capacitive",
+        "psramBytes": 8388608
+      },
+      "profile": "midtown"
+    }
+  ],
   "buildProperty": "compiler.cpp.extra_flags=-DTJ_TEST=0",
   "versionFile": "src/Version.h",
   "versionDefine": "TJ_VERSION",

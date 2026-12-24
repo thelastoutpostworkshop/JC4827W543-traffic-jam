@@ -17,6 +17,7 @@ profiles:
       bits: "8"
       parity: none
       stop_bits: one
+    remove_local_paths: true
   midtown-test:
     build_properties:
       - compiler.cpp.extra_flags=-DTJ_TEST=1

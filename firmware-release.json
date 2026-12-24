@@ -31,17 +31,22 @@
       "size": 20480
     }
   },
+  "preferredVariantId": "jc4827w543c",
+  "boardChoicesConfirmedFor": ["jc4827w543c"],
   "variants": [
     {
       "id": "jc4827w543c",
       "label": "JC4827W543C — NV3041A display, GT911 capacitive touch",
-      "identifyBy": "Check your order for JC4827W543C with GT911 capacitive touch. The resistive-touch model is unsupported.",
+      "identifyBy": "Check for JC4827W543C with GT911 capacitive touch. ⚠ On AliExpress, select “IPS Capacitive touch” under “Color”. The “IPS Resistive touch” option is incompatible.",
       "board": {
         "model": "JC4827W543C",
         "touchType": "Capacitive",
         "psramBytes": 8388608
       },
-      "profile": "midtown"
+      "profile": "midtown",
+      "buyLinks": {
+        "aliexpress": "https://s.click.aliexpress.com/e/_oEHbBud"
+      }
     }
   ],
   "buildProperty": "compiler.cpp.extra_flags=-DTJ_TEST=0",

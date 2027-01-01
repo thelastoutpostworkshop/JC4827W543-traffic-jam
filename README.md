@@ -1,10 +1,35 @@
 # Traffic Jam
 
-[Version 1.0.0 · Installation and release notes](RELEASE.md)
+**[Install Traffic Jam from the firmware page](https://thelastoutpostworkshop.github.io/firmware/)** · [Version 1.0.0 release notes](https://github.com/thelastoutpostworkshop/firmware-releases/releases/tag/traffic-jam-v1.0.0)
 
 Pick a city and control its traffic lights on the JC4827W543C or JC4827W543R. Give drivers a clear route through the next block before you release the queue behind them.
 
 ![The three city cards showing example best scores and medals from the automated replay](docs/cities.png)
+
+## Install over USB
+
+You can install all three cities directly from your browser. No Arduino tools are required.
+
+1. Open the [Workshop firmware page](https://thelastoutpostworkshop.github.io/firmware/) in Chrome or Edge on a computer. Find **Traffic Jam** and click **View firmware**.
+2. Under **Choose your board**, match the letter on your board or the touch option on your order.
+   - **JC4827W543C** — IPS Capacitive touch (GT911)
+   - **JC4827W543R** — IPS Resistive touch (XPT2046)
+3. Back up any data you need. Uploading replaces the current firmware. Close any serial monitors and connect the board with a USB data cable.
+4. Check **My board matches**, click **Upload firmware** and select the board’s USB serial port. Keep the board connected until the upload finishes.
+
+When the city cards appear, tap a city to play. On your first visit, the game offers a short tutorial.
+
+### Calibrate a resistive screen
+
+Try a normal boot first. The [touch driver](src/hardware/ResistiveTouch.cpp) starts with measurements from [ChassaB’s July 2026 adaptation](https://github.com/thelastoutpostworkshop/JC4827W543_AnimatedGIF/issues/5#issuecomment-4910543809). If your taps land in the wrong place, calibrate the panel once.
+
+1. Hold the screen down while pressing and releasing **Reset**. Keep holding until **Touch calibration** appears.
+2. Lift your finger. Press the bright target until it fills, then release. Follow the four corners in order. A blunt touchscreen stylus helps with accuracy.
+3. After **Calibration saved**, try Help and the volume slider in Pause. The board remembers your calibration across restarts. To repeat it, hold the screen through Reset again.
+
+If a target times out after 12 seconds or the readings are inconsistent, the previous calibration stays in place. See the [test notes](docs/testing.md) for coverage and the remaining physical checks.
+
+## Choose a city
 
 **See all three high scores on the city screen.** Each card shows your best score and its medal, even during the intro. A dash means you have yet to score a point in a completed round there. The example above uses the automated replay’s scores.
 
@@ -116,9 +141,9 @@ Arrivals build over four minutes. From 01:00 to 03:00 more vehicles head east to
 
 See the [development plan](PLAN.md) for the architecture and future cities. Midtown and Montréal share junction locations. Paris uses its own [roundabout model](src/engine/Paris.cpp). The [district data](src/cities/District.h) controls the open bridges, initial lights, demand timing, medal thresholds and record keys. Montréal has ten active entrances and ten exits.
 
-## Choose a build for your JC4827W543
+## Build from source
 
-Check the touch controller before uploading. Both play profiles target the 480 × 272 IPS display with 4 MB flash and 8 MB OPI PSRAM. Open this folder as the sketch in [Arduino Maker Workshop for VS Code](https://github.com/thelastoutpostworkshop/arduino-maker-workshop). Select the attached ESP32-S3 port and a [build profile](sketch.yaml). For serial logs, use 115200 baud. The capacitive board here uses COM8. The resistive profile leaves the port unassigned.
+To modify or test the game, open this folder as a sketch in [Arduino Maker Workshop for VS Code](https://github.com/thelastoutpostworkshop/arduino-maker-workshop). Select your ESP32-S3 serial port and the [build profile](sketch.yaml) for your touchscreen, then compile and upload. Both play profiles target the 480 × 272 IPS display with 4 MB flash and 8 MB OPI PSRAM. For serial logs, use 115200 baud.
 
 | Profile | Purpose |
 | --- | --- |
@@ -126,17 +151,7 @@ Check the touch controller before uploading. Both play profiles target the 480 �
 | `midtown-resistive` | **JC4827W543R** with XPT2046 resistive touch. Play all three cities with the same sound, gestures and game rules. |
 | `midtown-test` | Run the capacitive board replay for all three cities with scripted touches and report results over serial. Flash `midtown` again to play. |
 
-All profiles use Arduino ESP32 3.3.12 and GFX Library for Arduino 1.7.0. The capacitive profiles use TAMC_GT911 1.0.2. The resistive profile uses XPT2046_Touchscreen 1.4.0. The original 1.0.0 prebuilt firmware targets the capacitive board. Build `midtown-resistive` from source for the R model.
-
-### Calibrate a resistive screen
-
-Try a normal boot first. The [touch driver](src/hardware/ResistiveTouch.cpp) starts with measurements from [ChassaB’s July 2026 adaptation](https://github.com/thelastoutpostworkshop/JC4827W543_AnimatedGIF/issues/5#issuecomment-4910543809). If your taps land in the wrong place, calibrate the panel once.
-
-1. Hold the screen down while pressing and releasing **Reset**. Keep holding until **Touch calibration** appears.
-2. Lift your finger. Press the bright target until it fills, then release. Follow the four corners in order. A blunt touchscreen stylus helps with accuracy.
-3. After **Calibration saved**, try Help and the volume slider in Pause. The board remembers your calibration across restarts. To repeat it, hold the screen through Reset again.
-
-If a target times out after 12 seconds or the readings are inconsistent, the previous calibration stays in place. See the [test notes](docs/testing.md) for coverage and the remaining physical checks.
+All profiles use Arduino ESP32 3.3.12 and GFX Library for Arduino 1.7.0. The capacitive profiles use TAMC_GT911 1.0.2. The resistive profile uses XPT2046_Touchscreen 1.4.0.
 
 ## Inside the game
 

@@ -1,5 +1,7 @@
 # Traffic Jam
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/thelastoutpostworkshop) [![Donate via PayPal](https://img.shields.io/badge/Donate_via_PayPal-003087?logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=GF3QFYJ2BX9SA)
+
 **[Install Traffic Jam from the firmware page](https://thelastoutpostworkshop.github.io/firmware/)** · [Version 1.0.0 release notes](https://github.com/thelastoutpostworkshop/firmware-releases/releases/tag/traffic-jam-v1.0.0)
 
 Pick a city and control its traffic lights on the JC4827W543C or JC4827W543R. Give drivers a clear route through the next block before you release the queue behind them.

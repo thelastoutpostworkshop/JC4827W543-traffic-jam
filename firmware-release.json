@@ -2,6 +2,7 @@
   "id": "traffic-jam",
   "name": "Traffic Jam",
   "category": "Games",
+  "youtubeUrl": null,
   "description": "Time the lights in Midtown, Montréal and Paris to clear traffic and guide emergency vehicles through the city. Choose the firmware that matches your JC4827W543 touch controller.",
   "repository": "thelastoutpostworkshop/JC4827W543-traffic-jam",
   "board": {
